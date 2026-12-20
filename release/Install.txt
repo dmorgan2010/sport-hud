@@ -1,48 +1,50 @@
-Sport HUD for G30  |  NBT Manager test build
+Sport HUD 1.0.2  |  Local NBT Manager test build
 
-Use only on the matching G30 with windshield HUD, NBT Evo 007.039.008
-and ID5_2111-540-2142A Build 28. Other builds cannot start this app.
-This is experimental software. Head unit modifications can cause a
-failure requiring professional recovery. Test while parked in P.
+For NBT Evo and a factory HUD with compatible navigation video.
+The original reference car is a G30. G01 compatibility is unverified.
+This is experimental software. Head unit changes can require professional
+recovery. Use the factory instruments as your reference. Test in Park.
 
-1. Extract the ZIP on your phone. Use a current NBT Manager on the
-   head unit and a paired phone. Keep iDrive powered and the phone
-   connected. Stop Sport HUD in App Manager and leave the Media/Radio copy
-   stopped. Disconnect Android Auto and cancel guidance. Enable navigation
-   display on the HUD.
+1. Park in P. Keep iDrive powered and the paired phone connected. Stop
+   Sport HUD in App Manager. Keep the older Media/Radio copy stopped.
+   Disable automatic start, disconnect Android Auto, cancel guidance
+   and enable the navigation display on the windshield HUD.
 
-2. Upgrading from 1.0.0? Keep the existing app and key. Skip to step 3.
-   For a first install, open Car > Developer keys > Pick a key file.
-   Choose SportHUD-G30.pem and tap Send to the car. Approve on iDrive
-   only if both screens show this fingerprint.
+2. Updating 1.0.0 or 1.0.1? Keep the installed app and its key. Skip to 3.
+   For a first install, extract the phone ZIP and open Car > Developer
+   keys > Pick a key file. Select SportHUD-G30.pem and send it to the
+   car. Only approve if both displays show this fingerprint.
 
        47df a308 cf2f 1c97
 
-   This is the public developer key. The car will trust other apps
-   signed by the same key, subject to your approval.
+   This public developer key lets the car accept other packages signed
+   with the same key, subject to your approval.
 
-3. Open More > Downloads > Add file. Pick SportHUD-G30-1.0.1.nbt.
-   In Apps, open Sport HUD (sport-hud), select Update (or Install for a
-   first install) and confirm on iDrive. Expect car data access. The app
-   uses a temporary network alias and the shared navigation video channel.
+3. Open More > Downloads > Add file. Pick SportHUD-1.0.2.nbt. In Apps,
+   open Sport HUD (sport-hud), select Update or Install and confirm on
+   iDrive. Expect car data access.
 
-4. Open App Manager on iDrive and start Sport HUD. It runs in the
-   background. Check P and idle RPM against the instruments. Use OPTION
-   on its row to change settings or stop it. Test Stop before relying
-   on the app. Keep automatic start off until you have tested it.
+4. BEFORE STARTING on an untested vehicle, highlight Sport HUD in App
+   Manager and press OPTION. Change Start mode from display to self-test.
+   Start the app in Park. The test briefly uses a network alias and the
+   navigation video connection without drawing or starting guidance.
+   The result stays next to Sport HUD until you stop the app.
+   On the phone, use Apps > Sport HUD > Show log to save diagnostics.
+   Look for HUD_CHECK, DISPLAY, SINK and REFUSE lines.
 
-   Choose Classic, G-Meter, Output, Warm-up, Shift or M View directly
-   under HUD layout. If 1.0.0 was set to Gauges, Sprint or Afterburner,
-   the update opens in Classic. Select your preferred layout once.
-   Defaults are 6000 RPM maximum and 5000 RPM red. A red setting above
-   the maximum is capped at the maximum.
+5. Stop the app. Only if the status was "HUD link OK 277x160", select
+   Start mode > display and restart in Park. Check the image, gear,
+   idle RPM and Stop. A passing link test cannot confirm projection,
+   telemetry accuracy or correct handoff. If the check or cleanup fails,
+   or if readings or handoff look wrong, leave the app stopped.
 
-If it stays on Waiting for car data, check Manager's car data support.
-BMW guidance, reverse, parking and other HUD users can pause output.
-Stop the app if the readings, handoff or display are wrong. Use the
-phone to save the app log for diagnosis. Leave the factory instruments
-as your reference. To remove the app, stop and uninstall it in Manager.
-The Media/Radio plugin and its settings are separate. Do not start both.
+OPTIONS
+   Start mode applies on the next launch. Display is the default.
+   HUD layout offers Classic, G-Meter, Output, Warm-up, Shift and M View.
+   Updating directly from Gauges, Sprint or Afterburner in 1.0.0 starts
+   in Classic. Select your preferred layout once.
+   Auto resume controls handoff after an interruption. It is separate
+   from the Manager's automatic start setting.
 
-https://github.com/NBTFoundry/mobile-app
+To remove Sport HUD, stop and uninstall it through Manager.
 https://github.com/NBTFoundry/manager#security

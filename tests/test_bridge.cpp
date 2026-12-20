@@ -20,7 +20,7 @@ void testSettings() {
         char text[320];
         snprintf(text, sizeof(text),
                  "NBTVALUES1\nlayout=%s\naccent=amber\nbrightness=60\n"
-                 "maximum=5500\nred=6000\nresume=off\n",
+                 "maximum=5500\nred=6000\nresume=off\nmode=display\n",
                  layouts[i]);
         writeSample("settings", text);
         assert(manager::readSettings("settings", s));
@@ -36,6 +36,20 @@ void testSettings() {
         writeSample("settings", bad[i]);
         assert(!manager::readSettings("settings", s));
         assert(s.layout == sport::MView && s.brightness == 60);
+    }
+    bool selfTest = false;
+    const char* old = "NBTVALUES1\nlayout=classic\naccent=white\nbrightness=80\n"
+                      "maximum=6500\nred=5000\nresume=on\n";
+    writeSample("settings", old);
+    assert(!manager::readSettings("settings", s));
+    assert(manager::readSettings("settings", s, true, &selfTest) && !selfTest);
+    for (const char* mode : {"self-test", "display", "invalid", "self-test\nmode=display"}) {
+        char text[320];
+        snprintf(text, sizeof(text), "%smode=%s\n", old, mode);
+        writeSample("settings", text);
+        bool valid = !strcmp(mode, "self-test") || !strcmp(mode, "display");
+        assert(manager::readSettings("settings", s, false, &selfTest) == valid);
+        if (valid) assert(selfTest == !strcmp(mode, "self-test"));
     }
     for (const char* key : {"sprint", "afterburner", "gauges", "unknown"}) {
         char text[320];

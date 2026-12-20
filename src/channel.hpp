@@ -49,6 +49,9 @@ inline void barrier() {
 struct Channel {
     volatile uint32_t sequence, posted, published;
     volatile uint32_t stopRequested;
+    // Set once, before spawning the supervisor. Completion is reported
+    // separately so an interrupted check can never pass as a clean test.
+    volatile uint32_t selfTest, linkVerified;
     // Only the supervisor writes this word, after cleanup. HMI ignores
     // SIGCHLD on this firmware, so waitpid may never deliver its exit code.
     volatile unsigned resultPlusOne;
@@ -100,7 +103,14 @@ struct Channel {
 };
 inline Channel* mapChannel(int fd) {
     struct stat st;
-    if (fd < 0 || fstat(fd, &st) || st.st_size != sizeof(Channel)) return 0;
+    if (fd < 0 || fstat(fd, &st)) return 0;
+#ifdef __APPLE__
+    // Darwin rounds the length of a POSIX shared memory object to pages.
+    // Keep the exact structure size check on the QNX target.
+    if (st.st_size != getpagesize() && st.st_size != sizeof(Channel)) return 0;
+#else
+    if (st.st_size != sizeof(Channel)) return 0;
+#endif
     void* p = mmap(0, sizeof(Channel), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     return p == MAP_FAILED ? 0 : static_cast<Channel*>(p);
 }

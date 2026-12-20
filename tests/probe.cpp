@@ -42,6 +42,13 @@ int renderer(const char* name) {
     sport::Channel* channel = sport::mapChannel(fd);
     if (!channel) return 22;
     close(fd);
+    if (channel->selfTest) {
+        if (channel->posted || channel->gear != 3 || channel->stopRequested) return 1;
+        channel->linkVerified = 1;
+        channel->resultPlusOne = 1;
+        puts("PROBE link verified without posting");
+        return 0;
+    }
     for (int i = 0; i < 400 && !channel->stopRequested; ++i) {
         sport::Frame f;
         if (channel->read(f, sport::now())) {
@@ -59,16 +66,16 @@ int renderer(const char* name) {
     return 0;
 }
 
-bool chooseLayout(const char* layout) {
+bool chooseLayout(const char* layout, bool selfTest = false) {
     char values[200];
     snprintf(values, sizeof(values),
              "NBTVALUES1\nlayout=%s\naccent=white\nbrightness=80\n"
-             "maximum=6000\nred=5000\nresume=on\n",
-             layout);
+             "maximum=6000\nred=5000\nresume=on\nmode=%s\n",
+             layout, selfTest ? "self-test" : "display");
     return put("settings", values);
 }
 
-bool exercise(bool check) {
+bool exercise(bool check, bool selfTest = false) {
     int heartbeat[2];
     if (pipe(heartbeat)) return false;
     int lease = open("lease", O_CREAT | O_RDWR, 0600);
@@ -85,7 +92,7 @@ bool exercise(bool check) {
     setenv("NBT_SETTINGS_FILE", "/fs/sda0/hud-test/settings", 1);
     setenv("NBT_ASSETS_DIR", base, 1);
     if (!check) {
-        if (!chooseLayout("classic")) return false;
+        if (!chooseLayout("classic", selfTest)) return false;
         setenv("NBT_STATUS_FD", "5", 1);
         setenv("NBT_CDS_DIR", base, 1);
     }
@@ -128,6 +135,13 @@ bool exercise(bool check) {
                 put("nbt-bridge1-cds-engine.RPMSpeed", sample);
             }
             if (i % 20 == 0) printf("PROBE menu %d %s\n", n, line);
+            if (selfTest) {
+                if (beats >= 4 && strstr(line, "HUD link OK 277x160")) {
+                    ok = true;
+                    break;
+                }
+                continue;
+            }
             if (selected + 1 < sizeof(layouts) / sizeof(*layouts) && strstr(line, names[selected])) {
                 if (!chooseLayout(layouts[++selected])) break;
             }
@@ -154,7 +168,7 @@ bool exercise(bool check) {
 
 int main(int argc, char** argv) {
     if (argc == 4 && !strcmp(argv[1], "--supervise")) return renderer(argv[3]);
-    bool ok = setup() && exercise(true) && exercise(false);
+    bool ok = setup() && exercise(true) && exercise(false, true) && exercise(false);
     if (ok)
         puts("HUD_SCREEN_OK Manager");
     else

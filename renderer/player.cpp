@@ -1,7 +1,8 @@
-// G30 windshield renderer. The same supervisor/lease as the AA map owns the
+// NBT Evo windshield renderer. The same supervisor/lease as the AA map owns the
 // temporary output address and the child. All signals originate in the HMI.
 #include "channel.hpp"
 #include "session.hpp"
+#include "hud_link.hpp"
 #include "render.hpp"
 #include "cluster/video/native/screen_output.hpp"
 #include "cluster/video/native/control.hpp"
@@ -14,47 +15,38 @@
 namespace {
 typedef kombi::pip::screen::ScreenOutput Output;
 static uint8_t pixels[sport::Width * sport::Height * 4];
-// Only worker processes write these low-frequency milestones. Keep the last
-// two sessions in iDrive's writable data directory across an NBT restart.
-void trace(const char* phase, int detail = 0, bool begin = false) {
-    const char* dir =
-        access("/var/opt/hmi/data/rw", F_OK) == 0 ? "/var/opt/hmi/data/rw" : "/fs/sda0/opt/hmi/data/rw";
-    char path[96];
-    snprintf(path, sizeof(path), "%s/sport-hud-session.log", dir);
-    if (begin) {
-        char previous[112];
-        snprintf(previous, sizeof(previous), "%s.previous", path);
-        rename(path, previous);
-    }
-    int fd = open(path, O_CREAT | O_APPEND | O_WRONLY, 0600);
-    if (fd < 0) return;
-    char line[160];
-    int n = snprintf(line, sizeof(line), "%u %s %s %d\n", sport::now(), getenv("SPORTHUD_CHANNEL"), phase,
-                     detail);
-    if (n > 0 && n < int(sizeof(line))) write(fd, line, n);
-    close(fd);
+// Manager captures stdout in the app log available from the paired phone.
+void trace(const char* phase, int detail = 0) {
+    printf("HUD_EVENT t=%u step=%s value=%d\n", sport::now(), phase, detail);
+    fflush(stdout);
 }
+static_assert(VideoProfile::HudWidth == 277 && VideoProfile::HudHeight == 160 &&
+                  VideoProfile::HudSelection == 0,
+              "Review supported HUD size before changing profiles");
 static_assert(sport::Width == int(VideoProfile::ContentWidth) &&
                   sport::Height == int(VideoProfile::ContentHeight) &&
                   sport::Left == int(VideoProfile::PaddingX) &&
                   sport::Active == int(VideoProfile::FittedWidth),
               "HUD renderer and G30 producer must use the same input geometry");
 
+bool navigationVisible() {
+    return access("/dev/shmem/nbt-aad-kombi-nav.shown", F_OK) == 0;
+}
+
 int run(Control& control, Output& output, sport::Channel& channel) {
-    if (channel.intervention || channel.stopRequested) return 23;
-    if (!control.connect_sink()) return 1;
-    if (control.selected_sink != Control::HudSink) return 20;
-    if (access("/dev/shmem/nbt-aad-kombi-nav.shown", F_OK) == 0) return 21;
-    if (!output.inspect(VideoProfile::ScreenContextFlags) || !output.create()) return 1;
-    if (channel.intervention || channel.stopRequested) return 23;
-    if (!control.start_guidance()) return 1;
+    int result =
+        sport::startHud(control, output, channel, VideoProfile::ScreenContextFlags, navigationVisible);
+    if (result || channel.selfTest) return result;
     output.metadata_profile = VideoProfile::MetadataHudMap;
 
     sport::Frame last = sport::emptyFrame(sport::diesel());
     uint32_t lastPosted = 0, lastSample = sport::now();
     while (!interrupted && !channel.stopRequested && !channel.intervention) {
-        if (!control.pump()) return interrupted ? 0 : 1;
-        if (control.selected_sink != Control::HudSink) return 20;
+        if (!control.pump()) {
+            if (control.selected_sink == Control::UnsupportedSink) return sport::UnsupportedSink;
+            return interrupted ? 0 : sport::LinkFailed;
+        }
+        if (control.selected_sink != Control::HudSink) return sport::SelectHud;
         uint32_t t = sport::now();
         sport::Frame f;
         if (channel.read(f, t)) {
@@ -62,13 +54,11 @@ int run(Control& control, Output& output, sport::Channel& channel) {
             if (!output.posts || !sport::same(last, f) || t - lastPosted >= 1000) {
                 sport::draw(pixels, f);
                 if (interrupted || channel.stopRequested || channel.intervention) break;
-                if (!output.present(pixels, (0x5678u + output.posts) & 65535, false)) return 1;
+                if (!output.present(pixels, (0x5678u + output.posts) & 65535, false))
+                    return sport::PostFailed;
                 if (!channel.posted) {
                     channel.posted = 1;
                     trace("first_frame");
-                }
-                if (f.gear != last.gear) {
-                    printf("SPORT_HUD_GEAR raw=%d shown=%c\n", f.gear, sport::gearLetter(f.gear));
                 }
                 last = f;
                 lastPosted = t;
@@ -146,7 +136,7 @@ int main(int argc, char** argv) {
         sport::Channel* channel = sport::mapChannel(fd);
         if (fd >= 0) close(fd);
         if (!channel) return 22;
-        trace("supervisor_started", 0, true);
+        trace("supervisor_started", channel->selfTest);
         int rc = channel->stopRequested ? 130 : aa_cluster::supervise_player(argv[0], argv[2]);
         trace("supervisor_exit", rc);
         channel->resultPlusOne = unsigned(rc + 1);

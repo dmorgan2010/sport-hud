@@ -58,6 +58,13 @@ def main():
     with tempfile.TemporaryDirectory(dir=build) as tmp:
         target = Path(tmp) / "qnx"
         stage_cluster(options.supra, target)
+        # Preserve a rejected display notification as a distinct failure.
+        # Apply only to the staged, pinned source, never the upstream checkout.
+        subprocess.run(
+            ["patch", "-p1", "-F", "0", "-i", ROOT / "tools/sink-diagnostics.patch"],
+            cwd=target,
+            check=True,
+        )
         for folder in ("src", "renderer"):
             for path in (ROOT / folder).iterdir():
                 if path.suffix in {".cpp", ".hpp", ".inc"}:

@@ -1,6 +1,7 @@
-// Headless NBT Manager app. The original renderer in the signed package runs
-// from NBT_ASSETS_DIR and shares the existing G30 video lease with AA.
+// NBT Manager background app. The renderer runs from NBT_ASSETS_DIR and
+// shares the factory navigation video channel with Android Auto.
 #include "bridge.hpp"
+#include "diagnostics.hpp"
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -26,14 +27,6 @@ void status(const char* message) {
     char line[48];
     int n = snprintf(line, sizeof(line), "%u %s\n", ++sequence, last);
     if (lseek(5, 0, SEEK_SET) == 0 && write(5, line, n) == n) ftruncate(5, n);
-}
-
-bool firmware() {
-    char version[96];
-    int n = manager::readFile("/opt/hmi/ID5/data/ro/version.txt", version, sizeof(version));
-    if (n <= 0) return false;
-    while (n && (version[n - 1] == '\n' || version[n - 1] == '\r')) version[--n] = 0;
-    return matches(version, "NBTevo_ID5_2111_Release ID5_2111-540-2142A Build 28");
 }
 
 Intervention otherProducer(bool own) {
@@ -71,15 +64,20 @@ struct Renderer {
         name[0] = 0;
     }
 
-    bool launch(char* helper, const Frame& initial, uint32_t t) {
+    bool launch(char* helper, const Frame& initial, uint32_t t, bool selfTest) {
         int fd = createChannel(name);
-        if (fd < 0) return false;
+        if (fd < 0) {
+            perror("HUD_CHECK create channel");
+            return false;
+        }
         if (!ftruncate(fd, sizeof(Channel))) channel = mapChannel(fd);
         close(fd);
         if (!channel) {
+            puts("HUD_CHECK map channel failed");
             release();
             return false;
         }
+        channel->selfTest = selfTest;
         channel->publish(initial, t);
         char owner[24], action[] = "--supervise";
         snprintf(owner, sizeof(owner), "%ld", long(getpid()));
@@ -98,9 +96,14 @@ struct Renderer {
         sigemptyset(&inherit.sigmask);
         pid = spawn(helper, 3, fds, &inherit, args, env);
 #else
-        if (posix_spawn(&pid, helper, 0, 0, args, env)) pid = -1;
+        int error = posix_spawn(&pid, helper, 0, 0, args, env);
+        if (error) {
+            errno = error;
+            pid = -1;
+        }
 #endif
         if (pid <= 0) {
+            perror("HUD_CHECK start supervisor");
             release();
             return false;
         }
@@ -119,28 +122,25 @@ struct Renderer {
         }
     }
 
-    void reap(Session& s, uint32_t t) {
-        if (!channel) return;
+    enum { Pending = -2 };
+    int reap() {
+        if (!channel) return Pending;
         int code = 0;
         pid_t done = waitpid(pid, &code, WNOHANG);
-        if (done == 0 || (done < 0 && errno == EINTR)) return;
+        if (done == 0 || (done < 0 && errno == EINTR)) return Pending;
         barrier();
         int rc = channel->resultPlusOne           ? int(channel->resultPlusOne) - 1
                  : done == pid && WIFEXITED(code) ? WEXITSTATUS(code)
                                                   : -1;
         bool yielded = channel->intervention != Clear;
         if (yielded && done == pid && WIFSIGNALED(code) && WTERMSIG(code) == SIGTERM) rc = 130;
+        if (channel->selfTest && rc == 0 &&
+            (!channel->linkVerified || channel->posted || channel->stopRequested || yielded))
+            rc = TestInterrupted;
+        printf("HUD_CHECK supervisor=%d verified=%u posted=%u intervention=%u\n", rc, channel->linkVerified,
+               channel->posted, channel->intervention);
         release();
-        printf("Sport HUD: supervisor exit %d\n", rc);
-        if (yielded && (rc == 0 || rc == 130 || rc == 22 || rc == 23 || rc == 1)) return;
-        if (s.retry(rc, t))
-            status("Retrying HUD");
-        else if (rc == 20)
-            status("Select HUD navigation");
-        else if (rc == 3 || rc == 96)
-            status("Cleanup failed");
-        else
-            status("HUD unavailable");
+        return rc;
     }
 };
 
@@ -151,7 +151,41 @@ struct App {
     Renderer worker;
     uint32_t began, lastPoll, lastSettings;
     Intervention external;
-    bool acquiredData;
+    bool acquiredData, selfTest, finished;
+    int abortCode;
+
+    // Manager only shows a status for a running app. Keep the final test
+    // result visible until Stop, with the display lease and alias released.
+    void finish(int rc, const char* message) {
+        finished = true;
+        printf("HUD_CHECK mode=%s result=%s code=%d reason=%s\n", selfTest ? "self-test" : "display",
+               rc == 0 ? "pass" : "failed", rc, message);
+        status(message);
+    }
+
+    const char* missingData(uint32_t t) const {
+        if (data.samples[Guidance].get(t, true).value == Missing) return "No guidance data";
+        if (data.samples[Parking].get(t).value == Missing) return "No parking data";
+        return "No gear data";
+    }
+
+    void completed(int rc, bool yielded, uint32_t t) {
+        if (cleanupFailed(rc)) {
+            finish(rc, resultLabel(rc));
+        } else if (abortCode) {
+            finish(abortCode, resultLabel(abortCode));
+        } else if (selfTest) {
+            if (yielded && !rc) rc = TestInterrupted;
+            finish(rc, rc == 0 ? "HUD link OK 277x160" : resultLabel(rc));
+        } else if (yielded &&
+                   (rc == 0 || rc == 130 || rc == StaleChannel || rc == Cancelled || rc == LinkFailed)) {
+            // Normal priority handoff. Session decides when to resume.
+        } else if (session.retry(rc, t)) {
+            status("Retrying HUD");
+        } else {
+            finish(rc ? rc : LinkFailed, resultLabel(rc ? rc : LinkFailed));
+        }
+    }
 
     void start(const char* dir, uint32_t t) {
         began = t;
@@ -161,18 +195,22 @@ struct App {
         data.update(dir, Gear, t - 3001);
         data.update(dir, Parking, t - 3001);
         session.start(t, settings.resume);
+        printf("HUD_CHECK start mode=%s expected=277x160 selection=0\n",
+               selfTest ? "self-test" : "display");
         status("Waiting for car data");
     }
 
     void tick(char* helper, const char* dir, const char* file, uint32_t t) {
-        worker.reap(session, t);
+        if (finished) return;
+        bool yielded = worker.channel && worker.channel->intervention != Clear;
+        int rc = worker.reap();
         if (t - lastSettings >= 500) {
             manager::readSettings(file, settings);
             session.automatic = settings.resume;
             lastSettings = t;
         }
         data.update(dir, Rpm, t);
-        if (t - lastPoll >= 100) {
+        if (t - lastPoll >= 100 || (selfTest && rc != Renderer::Pending)) {
             for (int i = Gear; i < SignalCount; ++i) data.update(dir, Signal(i), t);
             external = otherProducer(worker.pid > 0);
             lastPoll = t;
@@ -181,6 +219,12 @@ struct App {
         Intervention why = session.priority(external);
         if (!known && why == Clear)
             why = data.samples[Guidance].get(t, true).value == Missing ? OtherApp : ParkingView;
+        if (rc != Renderer::Pending && !stopping) {
+            if (selfTest && !rc && (!known || why != Clear || data.samples[Gear].get(t).value != 3))
+                rc = TestInterrupted;
+            completed(rc, yielded, t);
+            if (finished) return;
+        }
         if (stopping || !session.requested) {
             worker.interrupt(why);
             return;
@@ -188,8 +232,35 @@ struct App {
         // The plugin rescans requests each second. Wait through the first
         // scan and its next refresh before accepting shared snapshots.
         if (!acquiredData) {
-            if (!known || t - began < 2200) return;
+            if (t - began < 2200) return;
+            if (!known) {
+                if (selfTest && t - began >= 15000)
+                    finish(StaleChannel, missingData(t));
+                else if (!selfTest)
+                    status(missingData(t));
+                return;
+            }
             acquiredData = true;
+            printf("HUD_CHECK data=ok gear=available pdc=available guidance=available rpm=%s\n",
+                   data.samples[Rpm].get(t).value == Missing ? "missing" : "available");
+        }
+        // Self-test is a single parked check. A competing user or loss
+        // of a required car signal cancels it, with no automatic retry.
+        if (selfTest && (!known || why != Clear || data.samples[Gear].get(t).value != 3)) {
+            int failure = !known ? StaleChannel : data.samples[Gear].get(t).value != 3 ? NotParked : Busy;
+            if (!worker.channel) {
+                const char* message = !known                 ? missingData(t)
+                                      : failure == NotParked ? resultLabel(failure)
+                                      : why == Factory       ? "BMW guidance active"
+                                      : why == AndroidMap    ? "Android Auto map"
+                                      : why == ParkingView   ? "Parking view active"
+                                                             : resultLabel(failure);
+                finish(failure, message);
+            } else {
+                abortCode = failure;
+                worker.interrupt(why);
+            }
+            return;
         }
         session.update(why, t);
         if (why != Clear) {
@@ -204,26 +275,26 @@ struct App {
         Frame frame = data.snapshot(t, settings);
         if (!worker.channel) {
             if (!session.ready(t)) return;
-            if (!worker.launch(helper, frame, t)) {
-                session.requested = false;
-                status("Renderer start failed");
+            if (!worker.launch(helper, frame, t, selfTest)) {
+                finish(95, "Renderer start failed");
             } else
-                status("Connecting to HUD");
+                status(selfTest ? "Testing HUD link" : "Connecting to HUD");
         } else if (!worker.channel->stopRequested) {
             worker.channel->publish(frame, t);
             if (worker.channel->posted) {
                 status(layoutNames[settings.layout]);
                 if (t - worker.started >= 30000) session.retries = 0;
             } else if (t - worker.started >= 20000) {
-                session.requested = false;
+                abortCode = TimedOut;
                 worker.interrupt(Clear);
-                status("HUD start timed out");
+                status("Stopping HUD check");
             }
         }
     }
 };
 
 int run(int argc, char** argv) {
+    setvbuf(stdout, 0, _IOLBF, 0);
     if (argc != 5 || !matches(argv[1], "--ready-fd") || !matches(argv[2], "3") ||
         !matches(argv[3], "--lease-fd") || !matches(argv[4], "4"))
         return 2;
@@ -245,13 +316,9 @@ int run(int argc, char** argv) {
     char helper[512];
     int n = snprintf(helper, sizeof(helper), "%s/sport-hud", assets);
     if (n <= 0 || n >= int(sizeof(helper)) || access(helper, X_OK) ||
-        !manager::readSettings(file, app.settings, check)) {
+        !manager::readSettings(file, app.settings, check, &app.selfTest)) {
         puts("Sport HUD: missing renderer or invalid Manager settings");
         return 4;
-    }
-    if (!firmware()) {
-        status("Requires G30 Build 28");
-        return 5;
     }
     if (!check) app.start(dir, now());
     uint32_t last = now() - 1000;
@@ -263,8 +330,8 @@ int run(int argc, char** argv) {
         }
         // An update probe must never claim the display or consume car data.
         if (!check) app.tick(helper, dir, file, t);
-        if (!app.worker.pid && (stopping || (!check && !app.session.requested))) break;
-        usleep(check ? 100000 : 40000);
+        if (!app.worker.pid && (stopping || (!check && !app.session.requested && !app.finished))) break;
+        usleep(check || app.finished ? 100000 : 40000);
     } while (true);
     return 0;
 }

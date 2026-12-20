@@ -1,0 +1,9 @@
+--- a/src/cluster/video/native/control.hpp
++++ b/src/cluster/video/native/control.hpp
+@@ -63 +63 @@
+-    enum Sink { UnknownSink, ClusterSink, HudSink };
++    enum Sink { UnknownSink, ClusterSink, HudSink, UnsupportedSink };
+@@ -107,2 +107,3 @@
+         if (!cluster && !hud) {
++            selected_sink = UnsupportedSink;
+             printf("REFUSE_SINK unsupported_geometry_or_selection\n");

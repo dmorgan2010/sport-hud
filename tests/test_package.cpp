@@ -11,18 +11,25 @@ static void checkUpgrade(const char* oldPackage, const char* publicKey, const nb
     assert(input >= 0 && key >= 0);
     assert(!nbt_package_verify(input, key, update.app, update.compatibility, &old, error, sizeof(error)));
     assert(!close(input) && !close(key));
-    assert(old.sequence < update.sequence && old.settings.count == 7 && update.settings.count == 6);
+    assert(old.sequence < update.sequence && update.settings.count == 7);
+    assert(nbt_settings_find(&update.settings, "mode") >= 0);
     assert(nbt_settings_find(&update.settings, "gauges") < 0);
     int layout = nbt_settings_find(&old.settings, "layout");
     int gauge = nbt_settings_find(&old.settings, "gauges");
-    assert(layout >= 0 && gauge >= 0);
+    assert(layout >= 0);
+    const bool legacy = gauge >= 0;
+    assert(old.settings.count == (legacy ? 7 : 6));
+    const size_t combinations = legacy ? old.settings.items[gauge].choice_count : 1;
+    const int dials[] = {sport::Classic, sport::GMeter, sport::Output,
+                         sport::Warmup,  sport::Shift,  sport::MView};
+    assert(old.settings.items[layout].choice_count == 6);
     unsigned tested = 0;
     for (size_t i = 0; i < old.settings.items[layout].choice_count; ++i) {
-        for (size_t j = 0; j < old.settings.items[gauge].choice_count; ++j) {
+        for (size_t j = 0; j < combinations; ++j) {
             nbt_settings saved = old.settings;
             const char* name = old.settings.items[layout].choices[i];
             strcpy(saved.items[layout].value, name);
-            strcpy(saved.items[gauge].value, old.settings.items[gauge].choices[j]);
+            if (legacy) strcpy(saved.items[gauge].value, old.settings.items[gauge].choices[j]);
             const char* extra =
                 "NBTVALUES1\naccent=white\nbrightness=80\nmaximum=6500\nred=4750\nresume=off\n";
             assert(!nbt_settings_values_apply(&saved, extra, strlen(extra)));
@@ -39,8 +46,10 @@ static void checkUpgrade(const char* oldPackage, const char* publicKey, const nb
             n = nbt_settings_values_format(&live, text, sizeof(text));
             fd = open("upgrade", O_WRONLY | O_TRUNC);
             assert(n > 0 && fd >= 0 && write(fd, text, n) == n && !close(fd));
-            assert(manager::readSettings("upgrade", s));
-            int expected = !strcmp(name, "shift")    ? sport::Shift
+            bool selfTest = true;
+            assert(manager::readSettings("upgrade", s, false, &selfTest) && !selfTest);
+            int expected = !legacy                   ? dials[i]
+                           : !strcmp(name, "shift")  ? sport::Shift
                            : !strcmp(name, "m-view") ? sport::MView
                                                      : sport::Classic;
             assert(s.layout == expected && s.color == 1 && s.brightness == 80 && s.scale.maximum == 6500 &&
@@ -48,7 +57,7 @@ static void checkUpgrade(const char* oldPackage, const char* publicKey, const nb
             ++tested;
         }
     }
-    assert(tested == 18);
+    assert(tested == (legacy ? 18 : 6));
     printf("PASS %s -> %s with all %u old layout/gauge combinations\n", old.version, update.version,
            tested);
 }

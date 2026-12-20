@@ -66,7 +66,7 @@ def main():
     binaries = args.bin_dir.resolve()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    package = out / f"SportHUD-G30-{args.version}.nbt"
+    package = out / f"SportHUD-{args.version}.nbt"
     if package.exists():
         parser.error(f"Refusing to overwrite {package}")
     with tempfile.TemporaryDirectory(dir=out) as folder:

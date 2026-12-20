@@ -3,17 +3,21 @@ PYTHON ?= python3
 MANAGER ?= ../manager
 PHONE ?= ../mobile-app
 PUBLIC_KEY ?= release/SportHUD-G30.pem
-PACKAGE ?= dist/SportHUD-G30-1.0.1.nbt
+PACKAGE ?= dist/SportHUD-1.0.2.nbt
 HEADERS := $(wildcard src/*.hpp) src/settings.inc
 FLAGS := -std=c++11 -Wall -Wextra -Werror -Isrc
 OPENSSL_FLAGS ?= -lcrypto -lz
 
 .PHONY: test check-package check-phone previews
-test: build/test-bridge build/host-app
+test: build/test-bridge build/test-hud build/host-app
 	@set -e; tmp=$$(mktemp -d build/test.XXXXXXXX); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	build/test-bridge "$$tmp"
 	$(PYTHON) -m unittest discover -s tests -p 'test_*.py'
+	build/test-hud
+
+build/test-hud: tests/test_hud.cpp renderer/hud_link.hpp src/diagnostics.hpp | build
+	$(CXX) $(FLAGS) $(CXXFLAGS) -Irenderer -UNDEBUG $< $(LDFLAGS) -o $@
 
 build:
 	mkdir -p $@
