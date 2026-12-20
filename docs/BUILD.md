@@ -8,14 +8,16 @@ make test
 
 This compiles the headless controller and checks the settings reader, old settings probe, car data parsing, stale samples, HUD handoff and packaging rules. A fresh checkout needs no car, private keys or firmware for these tests.
 
-## Verify the local candidate
+## Verify the published package
 
-Place the signed candidate in `dist/SportHUD-1.0.2.nbt` or specify `PACKAGE=/path/to/candidate.nbt`. The reference verifier is [NBT Manager v0.48.0](https://github.com/NBTFoundry/manager/tree/v0.48.0). Install OpenSSL development headers, zlib, zstd, Python and a C/C++ toolchain first. Manager pins zstd as a submodule. The following uses HTTPS for that checkout.
+The reference verifier is [NBT Manager v0.48.0](https://github.com/NBTFoundry/manager/tree/v0.48.0). Install OpenSSL development headers, zlib, zstd, Python and a C/C++ toolchain first. Manager pins zstd as a submodule. The following uses HTTPS for that checkout.
 
 ```sh
 git clone --branch v0.48.0 --depth 1 https://github.com/NBTFoundry/manager.git ../manager
 git -C ../manager -c submodule.third_party/zstd.url=https://github.com/facebook/zstd.git submodule update --init third_party/zstd
 make -C ../manager build/nbt-verify
+mkdir -p dist
+curl -fL https://github.com/ryseek/sport-hud/releases/download/v1.0.2/SportHUD-1.0.2.nbt -o dist/SportHUD-1.0.2.nbt
 make check-package MANAGER=../manager
 ```
 
@@ -51,7 +53,7 @@ Return `app` (Manager controller) and `sport-hud` (display helper) to `build/qnx
 make check-package MANAGER=../manager COMPARE=build/qnx
 ```
 
-This compares both stripped executables byte for byte with the signed candidate. Compiler, library and font versions can affect the result.
+This compares both stripped executables byte for byte with the signed release. Compiler, library and font versions can affect the result.
 
 ## Package a development build
 

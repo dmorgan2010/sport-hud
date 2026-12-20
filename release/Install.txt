@@ -1,4 +1,4 @@
-Sport HUD 1.0.2  |  Local NBT Manager test build
+Sport HUD 1.0.2  |  NBT Manager
 
 For NBT Evo and a factory HUD with compatible navigation video.
 The original reference car is a G30. G01 compatibility is unverified.

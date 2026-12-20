@@ -2,16 +2,16 @@
 
 Sport HUD shows engine speed and gear on the windshield display of an equipped BMW with NBT Evo. It runs in the background under [NBT Manager](https://github.com/NBTFoundry/manager). Choose one of six layouts in iDrive.
 
-**1.0.2 candidate** · This build checks the navigation video interface at runtime. The reference car is a G30 with factory HUD, NBT Evo `007.039.008` and `ID5_2111-540-2142A Build 28`. The G01 X3 remains unverified. Cars with a different video interface, including MGU head units, are outside this build's scope.
+**Sport HUD 1.0.2** checks the navigation video interface at runtime. The reference car is a G30 with factory HUD, NBT Evo `007.039.008` and `ID5_2111-540-2142A Build 28`. The G01 X3 remains unverified. Cars with a different video interface, including MGU head units, are outside this build's scope.
 
-[Published releases](https://github.com/ryseek/sport-hud/releases) · [Manual installation](release/Install.txt) · [Build and test](docs/BUILD.md)
+[Download 1.0.2](https://github.com/ryseek/sport-hud/releases/tag/v1.0.2) · [Manual installation](release/Install.txt) · [Build and test](docs/BUILD.md)
 
 ## Check a new vehicle
 
 Park in P, keep iDrive powered, enable navigation display in the HUD, cancel active guidance and disconnect Android Auto. Keep the legacy Media/Radio plugin stopped. This is experimental software. Head unit changes can require professional recovery. Use the factory instruments as your reference.
 
 1. With Sport HUD stopped in App Manager, highlight the app and choose **OPTION → Start mode → self-test**. Leave automatic start off.
-2. Start the app. Read the status beside Sport HUD in App Manager. For detail open **Apps → Sport HUD → Show log** on the paired phone. Look for `HUD_CHECK`, `DISPLAY`, `SINK` and `REFUSE` lines.
+2. Start the app. Read the status beside Sport HUD in App Manager. For details, open **Apps → Sport HUD → Show log** on the paired phone. Look for `HUD_CHECK`, `DISPLAY`, `SINK` and `REFUSE` lines.
 3. **Stop** the app when finished. The result stays visible until Stop. Changing Start mode takes effect on the next launch.
 4. Only after a successful check, choose **Start mode → display**, restart while parked, compare the gear and idle RPM with the instruments and verify **Stop** clears the image. Stop if anything looks wrong.
 
@@ -45,9 +45,9 @@ In **App Manager**, highlight Sport HUD and press **OPTION → HUD layout**. You
 Keep Sport HUD installed and keep its developer key. The [custom repositories branch](https://github.com/ryseek/mobile-app/tree/codex/custom-repositories) reads the signed `.nbt` directly from GitHub Releases.
 
 1. Park in P. Stop Sport HUD in App Manager. Leave the older Media/Radio plugin stopped, disconnect Android Auto and cancel guidance.
-2. On the phone, open **More → Repositories**, enter `ryseek/sport-hud` and tap **Check and add**.
+2. On the phone, open **More → Repositories**, refresh `ryseek/sport-hud` or enter it and tap **Check and add**.
 3. Select the paired car and refresh its installed apps. Under **Apps**, open `sport-hud` and tap **Download** while the phone has internet access.
-4. With the phone connected to the car, choose **Update** and confirm in iDrive. Keep the head unit powered.
+4. With the phone connected to the car, choose **Update to 1.0.2** and confirm in iDrive. Keep the head unit powered.
 5. On an unfamiliar vehicle, follow the self-test instructions above before starting display mode with 1.0.2.
 
 When upgrading from 1.0.0, if you had **Gauges**, **Sprint** or **Afterburner** selected, the first start uses Classic. Choose your preferred layout once. Classic, Shift and M View carry over, along with the other settings.
