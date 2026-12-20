@@ -21,7 +21,7 @@ curl -fL https://github.com/ryseek/sport-hud/releases/download/v1.0.2/SportHUD-1
 make check-package MANAGER=../manager
 ```
 
-The check verifies the signature, bridge capabilities, default settings and extracted files. Add `PREVIOUS=/path/to/SportHUD-G30-1.0.0.nbt` to exercise the 18 combinations of layout and gauge values from 1.0.0. Repeat with `PREVIOUS=/path/to/SportHUD-G30-1.0.1.nbt` for the six single-selector layouts. To check the phone import, use Node 24 and a local checkout of the [mobile app](https://github.com/ryseek/mobile-app/tree/23e8d32fbe40165532945469549f103079bf5a0c) with its dependencies installed.
+The check verifies the signature, bridge capabilities, default settings and extracted files. Add `PREVIOUS=/path/to/SportHUD-G30-1.0.0.nbt` to exercise the 18 combinations of layout and gauge values from 1.0.0. Repeat with `PREVIOUS=/path/to/SportHUD-G30-1.0.1.nbt` for the six single-selector layouts. To check the phone import, use Node 24 and a local checkout of the [official NBT Manager mobile app](https://github.com/NBTFoundry/mobile-app/tree/f75d83d5575636c34718590b6f3bb1b3cdc9e6f3) with its dependencies installed.
 
 ```sh
 make check-phone PHONE=../mobile-app
