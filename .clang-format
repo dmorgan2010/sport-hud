@@ -1,0 +1,10 @@
+BasedOnStyle: LLVM
+Standard: Cpp11
+ColumnLimit: 108
+IndentWidth: 4
+PointerAlignment: Left
+SortIncludes: Never
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortLoopsOnASingleLine: true
+FixNamespaceComments: true

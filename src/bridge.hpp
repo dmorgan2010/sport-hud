@@ -1,0 +1,185 @@
+#pragma once
+#include "channel.hpp"
+#include "session.hpp"
+#include <stdlib.h>
+
+namespace manager {
+using namespace sport;
+
+// Manager replaces values in place. Reject a partial line or the tail of
+// an older, longer write. No persistent descriptors across app updates.
+inline int readFile(const char* path, char* buf, size_t capacity) {
+    int flags = O_RDONLY | O_NONBLOCK;
+#ifdef O_NOFOLLOW
+    flags |= O_NOFOLLOW;
+#endif
+    int fd = open(path, flags);
+    if (fd < 0) return -1;
+    ssize_t n = read(fd, buf, capacity);
+    close(fd);
+    if (n <= 0 || size_t(n) >= capacity || memchr(buf, 0, n)) return -1;
+    buf[n] = 0;
+    return int(n);
+}
+
+enum Option {
+#define OPTION(key, label, initial, choices) key,
+#include "settings.inc"
+#undef OPTION
+    Count
+};
+struct OptionSpec {
+    const char *key, *choices;
+};
+static const OptionSpec schema[] = {
+#define OPTION(key, label, initial, choices) {#key, choices},
+#include "settings.inc"
+#undef OPTION
+};
+
+inline int choice(const char* list, const char* text) {
+    for (int i = 0;; ++i) {
+        const char* end = strchr(list, ',');
+        size_t n = end ? size_t(end - list) : strlen(list);
+        if (strlen(text) == n && !memcmp(list, text, n)) return i;
+        if (!end) return -1;
+        list = end + 1;
+    }
+}
+
+inline bool readSettings(const char* path, Settings& out, bool upgradeCheck = false) {
+    char buf[512];
+    if (readFile(path, buf, sizeof(buf)) < 11 || strncmp(buf, "NBTVALUES1\n", 11)) return false;
+    unsigned seen = 0;
+    bool oldGauges = false;
+    int index[Count] = {};
+    const char* value[Count] = {};
+    for (char* p = buf + 11; *p;) {
+        char* end = strchr(p, '\n');
+        if (!end) return false;
+        *end = 0;
+        char* eq = strchr(p, '=');
+        if (!eq) return false;
+        *eq++ = 0;
+        // Manager probes the new executable with the installed version's
+        // settings before publishing the new schema. Only the probe can
+        // receive the two-selector snapshot from 1.0.0.
+        if (upgradeCheck && !strcmp(p, "gauges")) {
+            if (oldGauges || choice("g-meter,output,warm-up", eq) < 0) return false;
+            oldGauges = true;
+            p = end + 1;
+            continue;
+        }
+        int i = 0;
+        while (i < Count && strcmp(schema[i].key, p)) ++i;
+        if (i == Count || (seen & (1u << i))) return false;
+        index[i] = choice(schema[i].choices, eq);
+        if (index[i] < 0 && i != layout) return false;
+        value[i] = eq;
+        seen |= 1u << i;
+        p = end + 1;
+    }
+    if (seen != (1u << Count) - 1) return false;
+    if (oldGauges) {
+        if (choice("classic,sprint,shift,afterburner,m-view,gauges", value[layout]) < 0) return false;
+        // Matches Manager's fallback for a value absent from the new choices.
+        if (index[layout] < 0) index[layout] = 0;
+    }
+    // Keep the original renderer IDs even though its menu has been shortened.
+    const int dials[] = {Classic, GMeter, Output, Warmup, Shift, MView};
+    if (index[layout] < 0 || index[layout] >= int(sizeof(dials) / sizeof(*dials))) return false;
+    Settings s = {{atoi(value[maximum]), atoi(value[red])},
+                  dials[index[layout]],
+                  index[accent],
+                  atoi(value[brightness]),
+                  index[resume]};
+    if (s.scale.red > s.scale.maximum) s.scale.red = s.scale.maximum;
+    if (!valid(s)) return false;
+    out = s;
+    return true;
+}
+
+// A CDS value is one decimal sequence number, a space, and the original
+// printable JSON. Reuse the PluginApp parser, including the BMW sentinels.
+inline bool decode(Signal id, const char* line, int n, uint64_t& serial, Reading& result) {
+    if (n < 4 || n > 222 || line[n - 1] != '\n') return false;
+    int i = 0;
+    uint64_t seq = 0;
+    while (i < n && line[i] >= '0' && line[i] <= '9') {
+        unsigned digit = line[i++] - '0';
+        if (seq > (~uint64_t(0) - digit) / 10) return false;
+        seq = seq * 10 + digit;
+    }
+    if (!i || (i > 1 && *line == '0') || line[i++] != ' ' || n - 1 - i > 200) return false;
+    unsigned short text[201];
+    int count = 0;
+    while (i < n - 1) {
+        if (line[i] < 32 || line[i] > 126) return false;
+        text[count++] = line[i++];
+    }
+    text[count] = 0;
+    result = reading(id, text);
+    serial = seq;
+    return true;
+}
+
+struct Sample {
+    uint64_t serial;
+    uint32_t changed;
+    Reading data;
+    bool seen;
+    Reading get(uint32_t t, bool eventOnly = false) const {
+        const Reading none = {Missing, Missing};
+        return seen && (eventOnly || t - changed <= 3000) ? data : none;
+    }
+};
+
+struct Telemetry {
+    Sample samples[SignalCount];
+
+    void update(const char* dir, Signal id, uint32_t t) {
+        char path[320], line[223];
+        int len = snprintf(path, sizeof(path), "%s/nbt-bridge1-cds-%s", dir, property[id]);
+        if (len <= 0 || len >= int(sizeof(path))) return;
+        int n = readFile(path, line, sizeof(line));
+        Sample& s = samples[id];
+        uint64_t seq;
+        Reading data;
+        if (!decode(id, line, n, seq, data)) {
+            // Guidance is a change notification, not a periodic sample.
+            // Never assume a missing guidance file means an idle route.
+            if (id == Guidance) s.seen = false;
+            return;
+        }
+        if (s.seen && s.serial == seq && s.data.value == data.value && s.data.second == data.second) return;
+        s.seen = true;
+        s.serial = seq;
+        s.changed = t;
+        s.data = data;
+    }
+
+    Frame snapshot(uint32_t t, const Settings& settings) const {
+        Frame f = emptyFrame(settings);
+        f.rpm = samples[Rpm].get(t).value;
+        f.gear = samples[Gear].get(t).value;
+        Reading temp = samples[Temperature].get(t);
+        f.engine = temp.value;
+        f.oil = temp.second;
+        f.torque = outputTorque(samples[Torque].get(t).value, samples[Speed].get(t).value, f.gear);
+        Reading g = samples[Acceleration].get(t);
+        f.lateral = g.value;
+        f.longitudinal = g.second;
+        return f;
+    }
+
+    bool observe(Session& session, uint32_t t) const {
+        int route = samples[Guidance].get(t, true).value;
+        int pdc = samples[Parking].get(t).value;
+        int gear = samples[Gear].get(t).value;
+        session.observe(Guidance, route);
+        session.observe(Parking, pdc);
+        session.observe(Gear, gear);
+        return route != Missing && pdc != Missing && gear != Missing;
+    }
+};
+} // namespace manager

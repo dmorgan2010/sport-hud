@@ -1,0 +1,85 @@
+// Link with Manager's host verifier. Run inside a fresh temporary directory.
+#include "nbt/package.h"
+#include "bridge.hpp"
+#include <assert.h>
+
+static void checkUpgrade(const char* oldPackage, const char* publicKey, const nbt_package& update) {
+    int input = open(oldPackage, O_RDONLY);
+    int key = open(publicKey, O_RDONLY);
+    nbt_package old;
+    char error[256];
+    assert(input >= 0 && key >= 0);
+    assert(!nbt_package_verify(input, key, update.app, update.compatibility, &old, error, sizeof(error)));
+    assert(!close(input) && !close(key));
+    assert(old.sequence < update.sequence && old.settings.count == 7 && update.settings.count == 6);
+    assert(nbt_settings_find(&update.settings, "gauges") < 0);
+    int layout = nbt_settings_find(&old.settings, "layout");
+    int gauge = nbt_settings_find(&old.settings, "gauges");
+    assert(layout >= 0 && gauge >= 0);
+    unsigned tested = 0;
+    for (size_t i = 0; i < old.settings.items[layout].choice_count; ++i) {
+        for (size_t j = 0; j < old.settings.items[gauge].choice_count; ++j) {
+            nbt_settings saved = old.settings;
+            const char* name = old.settings.items[layout].choices[i];
+            strcpy(saved.items[layout].value, name);
+            strcpy(saved.items[gauge].value, old.settings.items[gauge].choices[j]);
+            const char* extra =
+                "NBTVALUES1\naccent=white\nbrightness=80\nmaximum=6500\nred=4750\nresume=off\n";
+            assert(!nbt_settings_values_apply(&saved, extra, strlen(extra)));
+            char text[512];
+            int n = nbt_settings_values_format(&saved, text, sizeof(text));
+            int fd = open("upgrade", O_WRONLY | O_CREAT | O_TRUNC, 0600);
+            assert(n > 0 && fd >= 0 && write(fd, text, n) == n && !close(fd));
+            sport::Settings s;
+            assert(manager::readSettings("upgrade", s, true));
+
+            // After a healthy probe the worker applies the stored values to the new declaration.
+            nbt_settings live = update.settings;
+            assert(!nbt_settings_values_apply(&live, text, n));
+            n = nbt_settings_values_format(&live, text, sizeof(text));
+            fd = open("upgrade", O_WRONLY | O_TRUNC);
+            assert(n > 0 && fd >= 0 && write(fd, text, n) == n && !close(fd));
+            assert(manager::readSettings("upgrade", s));
+            int expected = !strcmp(name, "shift")    ? sport::Shift
+                           : !strcmp(name, "m-view") ? sport::MView
+                                                     : sport::Classic;
+            assert(s.layout == expected && s.color == 1 && s.brightness == 80 && s.scale.maximum == 6500 &&
+                   s.scale.red == 4750 && !s.resume);
+            ++tested;
+        }
+    }
+    assert(tested == 18);
+    printf("PASS %s -> %s with all %u old layout/gauge combinations\n", old.version, update.version,
+           tested);
+}
+
+int main(int argc, char** argv) {
+    assert(argc == 3 || argc == 4);
+    int input = open(argv[1], O_RDONLY);
+    int key = open(argv[2], O_RDONLY);
+    assert(input >= 0 && key >= 0);
+    nbt_package package;
+    char error[256];
+    assert(!nbt_package_verify(input, key, "sport-hud", "g30-2111-b28", &package, error, sizeof(error)));
+    if (argc == 4) checkUpgrade(argv[3], argv[2], package);
+    nbt_bridge_provider provider;
+    nbt_bridge_version grant;
+    nbt_bridge_current(&provider);
+    assert(!nbt_bridge_check(&package.bridge, &provider, NULL, &grant, error, sizeof(error)));
+    assert(!nbt_bridge_check(&package.bridge, &provider, provider.versions[0].caps, &grant, error,
+                             sizeof(error)));
+    printf("Manager bridge %u.%u grants %s\n", grant.major, grant.minor, grant.caps);
+    char values[512];
+    int n = nbt_settings_values_format(&package.settings, values, sizeof(values));
+    int fd = open("settings", O_WRONLY | O_CREAT | O_EXCL, 0600);
+    assert(n > 0 && fd >= 0 && write(fd, values, n) == n && !close(fd));
+    sport::Settings settings;
+    assert(manager::readSettings("settings", settings) && settings.layout == sport::Classic &&
+           settings.scale.maximum == 6000 && settings.scale.red == 5000 && settings.resume);
+    fd = open("app", O_WRONLY | O_CREAT | O_EXCL, 0700);
+    assert(fd >= 0 && !nbt_package_copy_payload(input, &package, fd, NULL, NULL) && !close(fd));
+    assert(!nbt_package_copy_assets(input, &package, "assets", NULL, NULL));
+    assert(!access("assets/sport-hud", X_OK));
+    assert(!close(input) && !close(key));
+    puts("PASS Manager settings, executable and asset extraction");
+}

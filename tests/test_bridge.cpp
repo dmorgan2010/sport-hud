@@ -1,0 +1,108 @@
+// Host regression checks for Manager's settings, CDS lines and priority rules.
+#include "bridge.hpp"
+#include "logic_test.hpp"
+#include <assert.h>
+#include <initializer_list>
+
+namespace {
+void writeSample(const char* path, const char* text) {
+    FILE* f = fopen(path, "w");
+    assert(f && fputs(text, f) >= 0);
+    assert(!fclose(f));
+}
+
+void testSettings() {
+    const char* layouts[] = {"classic", "g-meter", "output", "warm-up", "shift", "m-view"};
+    const int dials[] = {sport::Classic, sport::GMeter, sport::Output,
+                         sport::Warmup,  sport::Shift,  sport::MView};
+    sport::Settings s = sport::diesel();
+    for (unsigned i = 0; i < sizeof(layouts) / sizeof(*layouts); ++i) {
+        char text[320];
+        snprintf(text, sizeof(text),
+                 "NBTVALUES1\nlayout=%s\naccent=amber\nbrightness=60\n"
+                 "maximum=5500\nred=6000\nresume=off\n",
+                 layouts[i]);
+        writeSample("settings", text);
+        assert(manager::readSettings("settings", s));
+        assert(s.layout == dials[i] && s.color == 2 && !s.resume && s.brightness == 60 &&
+               s.scale.maximum == 5500 && s.scale.red == 5500);
+        assert(manager::readSettings("settings", s, true) && s.layout == dials[i]);
+    }
+    const char* bad[] = {"NBTVALUES1\nlayout=classic\n", "NBTVALUES1\nlayout=classic\nlayout=m-view\n",
+                         "NBTVALUES1\nlayout=unknown\n",
+                         ("NBTVALUES1\nlayout=classic\n"
+                          "accent=white\nbrightness=80\nmaximum=6500\nred=5000\nresume=on")};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); ++i) {
+        writeSample("settings", bad[i]);
+        assert(!manager::readSettings("settings", s));
+        assert(s.layout == sport::MView && s.brightness == 60);
+    }
+    for (const char* key : {"sprint", "afterburner", "gauges", "unknown"}) {
+        char text[320];
+        snprintf(text, sizeof(text),
+                 "NBTVALUES1\nlayout=%s\naccent=white\nbrightness=80\n"
+                 "maximum=6500\nred=5000\nresume=on\n",
+                 key);
+        writeSample("settings", text);
+        assert(!manager::readSettings("settings", s));
+        assert(!manager::readSettings("settings", s, true));
+        strcat(text, "gauges=output\n");
+        writeSample("settings", text);
+        assert(!manager::readSettings("settings", s));
+        assert(manager::readSettings("settings", s, true) == (strcmp(key, "unknown") != 0));
+    }
+}
+
+void testTelemetry() {
+    using namespace sport;
+    const char* bad[] = {"01 {}\n", "18446744073709551616 {}\n", "3 {}\nX\n", "1 {}", "-1 {}\n"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); ++i) {
+        Reading r;
+        uint64_t serial;
+        assert(!manager::decode(Rpm, bad[i], strlen(bad[i]), serial, r));
+    }
+    manager::Telemetry data = {};
+    Session session = {};
+    assert(!data.observe(session, 0));
+    const char* input[] = {"1 {\"RPMSpeed\":1250}\n",
+                           "1 {\"gear\":3}\n",
+                           "1 {\"guidanceStatus\":0}\n",
+                           "1 {\"PDCStatus\":0}\n",
+                           "1 {\"temperature\":{\"oil\":67,\"engine\":79}}\n",
+                           "1 {\"torque\":-14}\n",
+                           "1 {\"acceleration\":{\"lateral\":0.55,\"longitudinal\":-0.09}}\n",
+                           "1 {\"speedActual\":0}\n"};
+    for (int i = 0; i < SignalCount; ++i) {
+        char path[128];
+        snprintf(path, sizeof(path), "nbt-bridge1-cds-%s", property[i]);
+        writeSample(path, input[i]);
+        data.update(".", Signal(i), 100);
+    }
+    assert(data.observe(session, 100) && session.priority(Clear) == Clear);
+    Frame f = data.snapshot(100, diesel());
+    assert(f.rpm == 1250 && f.gear == 3 && f.oil == 67 && f.engine == 79 && f.torque == 0 &&
+           f.longitudinal == -9 && f.lateral == 55);
+    data.update(".", Rpm, 2900);
+    assert(data.snapshot(3101, diesel()).rpm == Missing);
+    assert(!data.observe(session, 3101));
+    writeSample("nbt-bridge1-cds-driving.gear", "2 {\"gear\":2}\n");
+    writeSample("nbt-bridge1-cds-sensors.PDCStatus", "2 {\"PDCStatus\":0}\n");
+    data.update(".", Gear, 3200);
+    data.update(".", Parking, 3200);
+    assert(data.observe(session, 3200) && session.priority(Clear) == ParkingView);
+    writeSample("nbt-bridge1-cds-navigation.guidanceStatus", "2 {\"guidanceStatus\":1}\n");
+    data.update(".", Guidance, 3300);
+    assert(data.observe(session, 3300) && session.priority(Clear) == Factory);
+    writeSample("nbt-bridge1-cds-navigation.guidanceStatus", "3 {\"guidanceStatus\":0}");
+    data.update(".", Guidance, 3400);
+    assert(!data.observe(session, 3400) && session.priority(Clear) == Factory);
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 2 || chdir(argv[1])) return 2;
+    assert(logicTest());
+    testSettings();
+    testTelemetry();
+    puts("PASS Manager settings, six layouts, upgrade check, CDS parsing, stale data and handoff");
+}

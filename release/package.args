@@ -1,0 +1,12 @@
+--app=sport-hud
+--compat=g30-2111-b28
+--name=Sport HUD
+--icon=release/icon.png
+--bridge=1.6
+--bridge-uses=car-data,live-settings,status
+--bridge-cds=engine.RPMSpeed,driving.gear,navigation.guidanceStatus,sensors.PDCStatus,engine.temperature,engine.torque,driving.acceleration,driving.speedActual
+--property=Vehicle|G30 with HUD and NBT Evo ID5 2111 Build 28
+--property=Layouts|Classic, G-Meter, Output, Warm-up, Shift, M View
+--text=Experimental. Test in Park. Stop the Media/Radio copy and disconnect Android Auto first.
+--text=Uses the G30 navigation video channel and a temporary network alias for HUD output.
+--text=All six styles are in HUD layout. After updating from Gauges, select your preferred style again.

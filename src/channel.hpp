@@ -1,0 +1,107 @@
+#pragma once
+#include "telemetry.hpp"
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <time.h>
+#include <stdio.h>
+#include <errno.h>
+#include <string.h>
+
+namespace sport {
+inline uint32_t now() {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return uint32_t(t.tv_sec) * 1000 + t.tv_nsec / 1000000;
+}
+inline int createChannel(char (&name)[64]) {
+    static unsigned serial;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        snprintf(name, sizeof(name), "/sport-hud-%lu-%u-%u", (unsigned long)getpid(), now(), ++serial);
+        int fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
+        if (fd >= 0) return fd;
+        if (errno != EEXIST) break;
+    }
+    name[0] = 0;
+    return -1;
+}
+inline bool channelName(const char* name) {
+    const char prefix[] = "/sport-hud-";
+    if (!name || strncmp(name, prefix, sizeof(prefix) - 1)) return false;
+    const char* p = name + sizeof(prefix) - 1;
+    for (unsigned i = 0; i < 3; ++i) {
+        const char* start = p;
+        while (*p >= '0' && *p <= '9') ++p;
+        if (p == start || (i < 2 && *p++ != '-')) return false;
+    }
+    return !*p;
+}
+inline void barrier() {
+#if defined(__arm__)
+    __asm__ __volatile__("dmb" ::: "memory");
+#else
+    __sync_synchronize();
+#endif
+}
+// POSIX shared memory, mode 0600, unique to this launch. All
+// payload words are aligned; the sequence brackets a complete frame.
+struct Channel {
+    volatile uint32_t sequence, posted, published;
+    volatile uint32_t stopRequested;
+    // Only the supervisor writes this word, after cleanup. HMI ignores
+    // SIGCHLD on this firmware, so waitpid may never deliver its exit code.
+    volatile unsigned resultPlusOne;
+    volatile uint32_t intervention;
+    volatile int rpm, gear, maximum, red, layout, color, brightness, engine, oil, torque, lateral,
+        longitudinal;
+    // Same HMI publisher as publish(). An RPM event must not renew the
+    // heartbeat for stale gear, intervention or other telemetry.
+    void publishRpm(int value) {
+        if (!sequence || sequence & 1 || stopRequested || intervention || rpm == value) return;
+        ++sequence;
+        barrier();
+        rpm = value;
+        barrier();
+        ++sequence;
+    }
+    void publish(const Frame& f, uint32_t t) {
+        ++sequence;
+        barrier();
+        rpm = f.rpm;
+        gear = f.gear;
+        maximum = f.settings.scale.maximum;
+        red = f.settings.scale.red;
+        layout = f.settings.layout;
+        color = f.settings.color;
+        brightness = f.settings.brightness;
+        engine = f.engine;
+        oil = f.oil;
+        torque = f.torque;
+        lateral = f.lateral;
+        longitudinal = f.longitudinal;
+        published = t;
+        barrier();
+        ++sequence;
+    }
+    bool read(Frame& out, uint32_t t) const {
+        uint32_t before = sequence;
+        if (!before || (before & 1)) return false;
+        barrier();
+        Frame f = {rpm,     gear,        {{maximum, red}, layout, color, brightness, 0},
+                   engine,  oil,         torque,
+                   lateral, longitudinal};
+        uint32_t stamp = published;
+        barrier();
+        if (sequence != before || !valid(f.settings) || t - stamp > 3000) return false;
+        out = f;
+        return true;
+    }
+};
+inline Channel* mapChannel(int fd) {
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) || st.st_size != sizeof(Channel)) return 0;
+    void* p = mmap(0, sizeof(Channel), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    return p == MAP_FAILED ? 0 : static_cast<Channel*>(p);
+}
+} // namespace sport
