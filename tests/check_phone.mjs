@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
-const [, , checkout, pem, nbt, expected] = process.argv;
+const [, , checkout, pem, nbt, expected, version, sequence] = process.argv;
 const protocol = pathToFileURL(checkout + '/src/protocol/').href;
 registerHooks({
   resolve(specifier, ctx, next) {
@@ -22,8 +22,8 @@ assert.equal(key.fingerprint, expected);
 assert.equal(info.app, 'sport-hud');
 assert.equal(info.packageFormat, 2);
 assert.equal(info.permissions, PERM.carData);
-assert.equal(info.version, '1.0.2');
-assert.equal(info.sequence, '3');
+assert.equal(info.version, version);
+assert.equal(info.sequence, sequence);
 assert.deepEqual(info.settings.map(s => s.key), ['layout', 'accent', 'brightness', 'maximum', 'red', 'resume', 'mode']);
 assert.deepEqual(info.settings[6].choices, ['display', 'self-test']);
 assert.equal(info.settings[6].value, 'display');

@@ -1,22 +1,34 @@
 # Sport HUD
 
-Sport HUD shows engine speed and gear on the windshield display of an equipped BMW with NBT Evo. It runs in the background under [NBT Manager](https://github.com/NBTFoundry/manager). Choose one of six layouts in iDrive.
+Sport HUD shows engine speed and gear on the windshield display of an equipped BMW with NBT Evo. Run it through [NBT Manager](https://github.com/NBTFoundry/manager) or directly from **Media/Radio**. Both editions share the same six layouts.
 
-**Sport HUD 1.0.2** checks the navigation video interface at runtime. The reference car is a G30 with factory HUD, NBT Evo `007.039.008` and `ID5_2111-540-2142A Build 28`. The G01 X3 remains unverified. Cars with a different video interface, including MGU head units, are outside this build's scope.
+<p align="center">
+  <img src="docs/sport-hud-demo.gif" width="720" alt="G-Meter, Output, Warm-up, Shift, M View and Classic projected on the windshield at night"><br>
+  <em>Six Sport HUD layouts on the windshield, filmed in Park.</em>
+</p>
 
-[Download 1.0.2](https://github.com/ryseek/sport-hud/releases/tag/v1.0.2) · [Install from a file](#install-or-update-from-a-file) · [Build and test](docs/BUILD.md)
+**Experimental.** Both editions check the navigation video interface at runtime. The reference car is a G30 with factory HUD, NBT Evo `007.039.008` and `ID5_2111-540-2142A Build 28`. **The G01 X3 remains unverified.** Cars with MGU head units are outside this build's scope.
+
+| Edition | Requirements | Installation |
+| --- | --- | --- |
+| NBT Manager | NBT Manager on the car and a paired phone | [Download 1.1.0](https://github.com/ryseek/sport-hud/releases/tag/v1.1.0) · [Install from a file](#install-or-update-from-a-file) |
+| Standalone | Matching NBT Evo libraries and existing administrative access to the head unit | [Download 1.1.0](https://github.com/ryseek/sport-hud/releases/download/v1.1.0/SportHUD-Standalone-1.1.0.zip) · [SHA-256](https://github.com/ryseek/sport-hud/releases/download/v1.1.0/SportHUD-Standalone-1.1.0.zip.sha256) · [Media/Radio plugin guide](standalone/README.md) |
+
+Use one edition at a time. The standalone ZIP runs without NBT Manager and cannot be imported through the phone app. It has its own **Test HUD link** button. The instructions below cover the Manager edition.
+
+[Build and test both editions](docs/BUILD.md)
 
 ## Install or update from a file
 
 Use the [official NBT Manager app for iPhone or Android](https://github.com/NBTFoundry/mobile-app) with a paired car running NBT Manager.
 
-This is experimental software. Head unit changes can require professional recovery.
+Head unit changes can require professional recovery.
 
-1. Download [SportHUD-Phone-1.0.2.zip](https://github.com/ryseek/sport-hud/releases/download/v1.0.2/SportHUD-Phone-1.0.2.zip) and extract it on your phone. For an update, you can download just [SportHUD-1.0.2.nbt](https://github.com/ryseek/sport-hud/releases/download/v1.0.2/SportHUD-1.0.2.nbt).
-2. Park in P, keep iDrive powered and connect the phone to the car. Stop Sport HUD if it is running. Leave automatic start off, disconnect Android Auto and cancel guidance.
+1. Download [SportHUD-Phone-1.1.0.zip](https://github.com/ryseek/sport-hud/releases/download/v1.1.0/SportHUD-Phone-1.1.0.zip) and extract it on your phone. For an update, you can download just [SportHUD-1.1.0.nbt](https://github.com/ryseek/sport-hud/releases/download/v1.1.0/SportHUD-1.1.0.nbt).
+2. Park in P, keep iDrive powered and connect the phone to the car. Stop Sport HUD in both editions if installed. Leave automatic start off, disconnect Android Auto and cancel guidance.
 3. For a **first install**, open **Car → Developer keys → Pick a key file**, choose `SportHUD-G30.pem` and tap **Send to the car**. Approve in iDrive only if both screens show `47df a308 cf2f 1c97`. For an update, keep the installed app and its existing key.
-4. Open **More → Downloads**. Tap **Add a file** if the list is empty or **Add file** otherwise. Select `SportHUD-1.0.2.nbt` from your phone.
-5. Open **Apps → Sport HUD**, tap **Install 1.0.2** or **Update to 1.0.2**, then confirm in iDrive. On an untested car, select **self-test** before starting Sport HUD.
+4. Open **More → Downloads**. Tap **Add a file** if the list is empty or **Add file** otherwise. Select `SportHUD-1.1.0.nbt` from your phone.
+5. Open **Apps → Sport HUD**, tap **Install 1.1.0** or **Update to 1.1.0**, then confirm in iDrive. On an untested car, select **self-test** before starting Sport HUD.
 
 Approving a developer key lets the car accept other packages signed with that key, subject to your approval. NBT Manager verifies the package signature on the car.
 
@@ -24,7 +36,7 @@ If you used Gauges, Sprint or Afterburner in 1.0.0, the first start uses Classic
 
 ## Check a new vehicle
 
-Stay in P, enable navigation display in the HUD and keep the legacy Media/Radio plugin stopped. Use the factory instruments as your reference.
+Stay in P, enable navigation display in the HUD and keep the Media/Radio plugin stopped. Use the factory instruments as your reference.
 
 1. With Sport HUD stopped in App Manager, highlight the app and choose **OPTION → Start mode → self-test**. Leave automatic start off.
 2. Start the app. Read the status beside Sport HUD in App Manager. For details, open **Apps → Sport HUD → Show log** on the paired phone. Look for `HUD_CHECK`, `DISPLAY`, `SINK` and `REFUSE` lines.
@@ -42,7 +54,7 @@ Stay in P, enable navigation display in the HUD and keep the legacy Media/Radio 
 
 Self-test checks the car data needed for handoff, the secondary 800 × 480 display and the 277 × 160 HUD connection. It temporarily takes the display lease, uses a network alias and exchanges display messages. It opens no display window, sends no Guidance commands and draws no frames. A pass cannot verify the projected image, sensor accuracy or handoff on a particular vehicle.
 
-Display is the default mode, including on upgrade. Both modes repeat the checks on each launch. Firmware is logged for diagnosis. The package keeps the original compatibility ID so existing installations can update.
+Display is the default for new installs and upgrades from 1.0.0 or 1.0.1. Updates from 1.0.2 keep the selected Start mode. Both modes repeat the checks on each launch. Firmware is logged for diagnosis. The package keeps the original compatibility ID so existing installations can update.
 
 ## Layouts
 
@@ -58,7 +70,7 @@ In **App Manager**, highlight Sport HUD and press **OPTION → HUD layout**. You
 
 ## How it works
 
-The controller in [src](src) reads car data through the Manager bridge and sends frames to the [renderer](renderer) over a private shared memory channel. The renderer uses the factory navigation video channel and a temporary network alias. Guidance, reverse, parking sensors and other display users can interrupt output. If the readings or handoff look wrong, stop Sport HUD and save its log from the phone.
+The [Manager controller](src/main.cpp) reads car data through the Manager bridge. The [standalone controller](standalone/app.cpp) subscribes through BMW's app framework. Both send frames to the [renderer](renderer) over a private shared memory channel. The renderer uses the factory navigation video channel and a temporary network alias. Guidance, reverse, parking sensors and other display users can interrupt output. If the readings or handoff look wrong, stop Sport HUD and save the app log.
 
 ## License and credits
 
@@ -66,6 +78,6 @@ The controller in [src](src) reads car data through the Manager bridge and sends
 
 [ryseek](https://github.com/ryseek) developed Sport HUD and the [G30 display code](https://github.com/ryseek/Supra-iDrive6-Android-Auto/commit/4ce1cbed3d142b4ad941683794fa744695350d2f), including [windshield HUD support](https://github.com/ryseek/Supra-iDrive6-Android-Auto/commit/677208b11b5cf64c9446bffa412dcadb91da8e8a).
 
-The renderer also uses NBT-AAD’s [J29 route guidance template](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/blob/001f4d81e39693fdfab44404ec4d1faa16ab9fe2/milestone-7/src/kombi_graph_template.hpp). That template carries the following notice.
+The renderer also uses NBT-AAD’s [J29 route guidance template](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/blob/001f4d81e39693fdfab44404ec4d1faa16ab9fe2/milestone-7/src/kombi_graph_template.hpp). The template and the standalone plugin’s framework declarations carry the following notice.
 
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)

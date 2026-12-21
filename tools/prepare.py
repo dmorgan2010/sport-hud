@@ -49,6 +49,9 @@ def main():
     parser.add_argument(
         "--screen", type=Path, required=True, help="ARM libscreen.so.1 from the target"
     )
+    parser.add_argument(
+        "--framework-dir", type=Path, help="Local ID5/lib directory for the standalone target"
+    )
     options = parser.parse_args()
     build = ROOT / "build"
     build.mkdir(exist_ok=True)
@@ -65,14 +68,19 @@ def main():
             cwd=target,
             check=True,
         )
-        for folder in ("src", "renderer"):
+        for folder in ("src", "renderer", "standalone"):
             for path in (ROOT / folder).iterdir():
                 if path.suffix in {".cpp", ".hpp", ".inc"}:
                     shutil.copyfile(path, target / path.name)
         shutil.copyfile(ROOT / "tests/probe.cpp", target / "probe.cpp")
         shutil.copyfile(ROOT / "tools/build-qnx.sh", target / "build.sh")
+        shutil.copyfile(ROOT / "Makefile", target / "Makefile")
         (target / "lib").mkdir()
         shutil.copyfile(options.screen, target / "lib/libscreen.so")
+        if options.framework_dir:
+            shutil.copyfile(options.screen.parent / "libcrypto.so.2", target / "lib/libcrypto.so.2")
+            for name in ("libAppFramework.A.so", "libCoreFramework.A.so"):
+                shutil.copyfile(options.framework_dir / name, target / "lib" / name)
         generate(target, options.font)
         target.rename(output)
     print(f"Prepared {output}. Keep its target library and generated tables local.")

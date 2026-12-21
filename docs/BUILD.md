@@ -6,7 +6,7 @@ Run commands from the repository root. The host tests work on macOS and Linux wi
 make test
 ```
 
-This compiles the headless controller and checks the settings reader, old settings probe, car data parsing, stale samples, HUD handoff and packaging rules. A fresh checkout needs no car, private keys or firmware for these tests.
+This compiles the Manager controller and tests car data, six-layout selection, HUD handoff, the native menu resources and both packaging paths. Installer tests use temporary directories and simulated QNX commands. A fresh checkout needs no car, private keys or firmware for these tests.
 
 ## Verify the published package
 
@@ -17,52 +17,63 @@ git clone --branch v0.48.0 --depth 1 https://github.com/NBTFoundry/manager.git .
 git -C ../manager -c submodule.third_party/zstd.url=https://github.com/facebook/zstd.git submodule update --init third_party/zstd
 make -C ../manager build/nbt-verify
 mkdir -p dist
-curl -fL https://github.com/ryseek/sport-hud/releases/download/v1.0.2/SportHUD-1.0.2.nbt -o dist/SportHUD-1.0.2.nbt
+curl -fL https://github.com/ryseek/sport-hud/releases/download/v1.1.0/SportHUD-1.1.0.nbt -o dist/SportHUD-1.1.0.nbt
 make check-package MANAGER=../manager
 ```
 
-The check verifies the signature, bridge capabilities, default settings and extracted files. Add `PREVIOUS=/path/to/SportHUD-G30-1.0.0.nbt` to exercise the 18 combinations of layout and gauge values from 1.0.0. Repeat with `PREVIOUS=/path/to/SportHUD-G30-1.0.1.nbt` for the six single-selector layouts. To check the phone import, use Node 24 and a local checkout of the [official NBT Manager mobile app](https://github.com/NBTFoundry/mobile-app/tree/f75d83d5575636c34718590b6f3bb1b3cdc9e6f3) with its dependencies installed.
+The check verifies the signature, bridge capabilities, default settings and extracted files. Add `PREVIOUS=/path/to/SportHUD-G30-1.0.0.nbt` to exercise the 18 combinations of layout and gauge values from 1.0.0. Repeat with `PREVIOUS=/path/to/SportHUD-G30-1.0.1.nbt` for the six single-selector layouts. Use `PREVIOUS=/path/to/SportHUD-1.0.2.nbt` to check all six layouts in both Start modes. To check the phone import, use Node 24 and a local checkout of the [official NBT Manager mobile app](https://github.com/NBTFoundry/mobile-app/tree/f75d83d5575636c34718590b6f3bb1b3cdc9e6f3) with its dependencies installed.
 
 ```sh
 make check-phone PHONE=../mobile-app
 ```
 
-## Rebuild the ARMv7 executables
+## Build either edition
 
-You need your own QNX SDP 6.5 toolchain with the `gcc_ntoarmv7le_cpp` target, the target's ARM `libscreen.so.1` and `BMWTARG.ttf`. The SDK and those files are outside this repository. Only use inputs you have permission to use. Keep the staging directory local.
+One Makefile builds both ARMv7 controllers and one shared renderer. Use your own QNX SDP 6.5 toolchain, the pinned display source and locally licensed firmware inputs. Keep the staging directory and target libraries private.
+
+| Target | Output in `build/qnx` |
+| --- | --- |
+| `make manager` | `app` and `sport-hud` |
+| `make standalone` | `libSportHUD.so`, `hud-check` and `sport-hud` |
+| `make both` | Both controllers, the compatibility checker and one copy of the renderer |
+| `make probe` | Optional Manager emulator harness, excluded from both packages |
+
+### Prepare on the host
 
 ```sh
 git clone https://github.com/ryseek/Supra-iDrive6-Android-Auto.git ../supra
 python3 -m venv .venv
 .venv/bin/python -m pip install Pillow==13.0.0
-.venv/bin/python tools/prepare.py --supra ../supra \
-    --font /path/to/BMWTARG.ttf --screen /path/to/libscreen.so.1
+make prepare PYTHON=.venv/bin/python SUPRA=../supra \
+    FONT=/path/to/BMWTARG.ttf SCREEN=/path/to/rootfs/lib/libscreen.so.1 \
+    FRAMEWORK_DIR=/path/to/rootfs/opt/hmi/ID5/lib
 ```
 
-Preparation exports the required cluster sources from commit `677208b11b5cf64c9446bffa412dcadb91da8e8a`, applies the local sink diagnostic patch to that temporary copy, generates the dial tables and stages the two programs in `build/qnx`. Move a previous staging directory aside before preparing again. With ImageMagick 7 installed, `make previews` regenerates the six README images on the host.
+Omit `FRAMEWORK_DIR` for Manager alone. Standalone uses `libAppFramework.A.so` and `libCoreFramework.A.so` from that directory and `libcrypto.so.2` beside `libscreen.so.1`. The crypto library provides SHA-256 for the read-only compatibility check. Those libraries are link inputs only.
 
-In an activated QNX SDK shell, run the following from the prepared directory.
+Preparation exports the cluster sources from commit `677208b11b5cf64c9446bffa412dcadb91da8e8a`, applies the diagnostic patch to that temporary copy, generates the dial tables and stages the Makefile and source files in `build/qnx`. Prepare again after changing the native sources or Makefile. Move the old staging directory aside first. With ImageMagick 7 installed, `make previews` regenerates the six README images on the host.
+
+### Compile in a QNX SDK shell
+
+Run one target above from the repository root or the prepared directory. If the SDK is on a separate machine, transfer the staged directory there, run `make both` inside it and return the outputs to `build/qnx` on your host. The renderer is identical across editions. The two controllers have separate entry points and lifecycle rules. Build both files of each edition from the same revision.
+
+### Package the standalone plugin
 
 ```sh
-sh build.sh
+make package-standalone
 ```
 
-Return `app` (Manager controller) and `sport-hud` (display helper) to `build/qnx` on the host if you used a separate build machine. The optional `sh build.sh --probe` also builds an emulator-only harness. It is never included in the package.
+This writes `dist/SportHUD-Standalone-1.1.0.zip` and a matching `.zip.sha256`. It needs neither a signing key nor a Manager checkout. The ZIP contains only the native plugin, renderer, resources, read-only library checker, installer, documentation and notices. See the [standalone guide](../standalone/README.md).
 
-```sh
-make check-package MANAGER=../manager COMPARE=build/qnx
-```
-
-This compares both stripped executables byte for byte with the signed release. Compiler, library and font versions can affect the result.
-
-## Package a development build
+### Package a Manager development build
 
 The private release key is kept outside the project. A package signed with your own RSA-3072 key cannot update an installation that trusts the original developer key. For isolated tests use your own key pair, restrict the private file to mode `0600` and write to a separate directory.
 
 ```sh
-python3 tools/package.py --manager ../manager --version 1.0.2 --sequence 3 \
-    --key /private/path/test-key.pem --public-key /private/path/test-public.pem \
-    --out build/test-packages
+make package-manager MANAGER=../manager VERSION=1.1.0 SEQUENCE=4 \
+    KEY=/private/path/test-key.pem PUBLIC_KEY=/private/path/test-public.pem OUT=build/test-packages
+make check-package MANAGER=../manager PACKAGE=build/test-packages/SportHUD-1.1.0.nbt \
+    PUBLIC_KEY=/private/path/test-public.pem COMPARE=build/qnx
 ```
 
 The packager reads [the app declaration](../release/package.args) and [the shared settings](../src/settings.inc), adds only the renderer, notices, name and icon to the application assets, and runs Manager's verifier before publishing the local file. A fresh package gets a random package ID. Compare extracted executables when checking a rebuild. For future releases, increment both version and sequence, keep the same app ID and developer key, and attach the signed `.nbt` directly to the GitHub release.

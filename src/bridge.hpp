@@ -1,5 +1,6 @@
 #pragma once
 #include "channel.hpp"
+#include "layouts.hpp"
 #include "session.hpp"
 #include <stdlib.h>
 
@@ -91,11 +92,9 @@ inline bool readSettings(const char* path, Settings& out, bool upgradeCheck = fa
         // Matches Manager's fallback for a value absent from the new choices.
         if (index[layout] < 0) index[layout] = 0;
     }
-    // Keep the original renderer IDs even though its menu has been shortened.
-    const int dials[] = {Classic, GMeter, Output, Warmup, Shift, MView};
-    if (index[layout] < 0 || index[layout] >= int(sizeof(dials) / sizeof(*dials))) return false;
+    if (index[layout] < 0 || index[layout] >= MenuCount) return false;
     Settings s = {{atoi(value[maximum]), atoi(value[red])},
-                  dials[index[layout]],
+                  menuLayouts[index[layout]],
                   index[accent],
                   atoi(value[brightness]),
                   index[resume]};
