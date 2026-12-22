@@ -1,0 +1,109 @@
+name: Original NBT
+on:
+  push:
+    branches: [f10/nbt-6wa]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: original-nbt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Get only the pinned original NBT transport source for the build
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: dmorgan2010/nbt-aacp
+          ref: 5901f8ab0b8003be440c535c5c7e2a608d59cdee
+          path: vendor/reference
+          persist-credentials: false
+      - run: make f10-preview
+      - run: python3 nbt/build.py --link-check --reference vendor/reference
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: F10-offline-preview
+          path: |
+            build/f10/preview.html
+            build/f10/commands.txt
+          if-no-files-found: error
+
+  native:
+    needs: host
+    if: github.ref == 'refs/heads/f10/nbt-6wa' && vars.NBT_NATIVE == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    environment: nbt-build
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Get only the pinned original NBT transport source for the build
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: dmorgan2010/nbt-aacp
+          ref: 5901f8ab0b8003be440c535c5c7e2a608d59cdee
+          path: vendor/reference
+          persist-credentials: false
+      - name: Verify and unpack private build inputs
+        env:
+          SOURCE_URL: ${{ secrets.VM_ARCHIVE_URL }}
+          ARCHIVE_PASSWORD: ${{ secrets.RES_7Z_PASSWORD }}
+          ARCHIVE_SHA: ${{ vars.NBT_ARCHIVE_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${SOURCE_URL:?Missing VM_ARCHIVE_URL}" "${ARCHIVE_PASSWORD:?Missing RES_7Z_PASSWORD}"
+          [[ "$SOURCE_URL" == https://* && "$ARCHIVE_SHA" =~ ^[0-9A-Fa-f]{64}$ ]] || {
+            echo 'Check the HTTPS URL and NBT_ARCHIVE_SHA256 in nbt-build.' >&2
+            exit 1
+          }
+          archive="$RUNNER_TEMP/local.7z"
+          trap 'rm -f "$archive"' EXIT
+          curl --proto '=https' --fail --silent --show-error --location --retry 2 --output "$archive" "$SOURCE_URL"
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$archive" | sha256sum --check -
+          mkdir -p local
+          7z x -y -bso0 -bsp0 -p"$ARCHIVE_PASSWORD" -olocal "$archive"
+          for folder in QNX650 qnxconfig hmi-libs; do
+            test -d "local/$folder" || { echo "Missing local/$folder" >&2; exit 1; }
+          done
+
+          if [[ -e local/password.txt ]]; then
+            echo 'Remove password.txt from the inputs and repack the archive.' >&2
+            exit 1
+          fi
+
+
+
+      - name: Compile original NBT bench binaries
+        run: |
+          set -euo pipefail
+          export QNX_HOST="$(cygpath -am local/QNX650/host/win32/x86)"
+          export QNX_TARGET="$(cygpath -am local/QNX650/target/qnx6)"
+          export QNX_CONFIGURATION="$(cygpath -am local/qnxconfig)"
+          export PATH="$(cygpath -u "$QNX_HOST")/usr/bin:$PATH"
+          python nbt/build.py --reference vendor/reference --hmi local/hmi-libs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: F10-park-bench-${{ github.sha }}
+          path: dist/F10SportHUD-park-bench.zip
+          if-no-files-found: error
+          retention-days: 7

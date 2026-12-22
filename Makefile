@@ -56,7 +56,7 @@ sport-hud: player.cpp render.cpp render.hpp hud_link.hpp art.hpp $(COMMON) lib/l
 else
 
 .PHONY: test check-package check-phone previews
-test: build/test-bridge build/test-hud build/host-app
+test: f10-test build/test-bridge build/test-hud build/host-app
 	@set -e; tmp=$$(mktemp -d build/test.XXXXXXXX); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	build/test-bridge "$$tmp"
@@ -121,3 +121,26 @@ package-manager:
 package-standalone:
 	$(PYTHON) tools/standalone.py --bin-dir "$(QNX_DIR)" --out "$(OUT)" --version "$(VERSION)"
 endif
+
+# Original NBT has its own plugin ABI and HUDTerminal renderer.
+.PHONY: f10-test f10-preview
+f10-test: build/f10-test build/f10-trace build/f10-menu
+	$(CXX) $(FLAGS) $(CXXFLAGS) -fno-rtti -fno-exceptions -fsyntax-only nbt/plugin.cpp
+	$(PYTHON) nbt/build.py
+	build/f10-test
+	build/f10-menu
+	build/f10-test pipe | build/f10-trace > build/f10/commands.txt
+	grep -q '^20E 00080007$$' build/f10/commands.txt
+	grep -q '^204 000100$$' build/f10/commands.txt
+
+build/f10-test: nbt/test.cpp $(wildcard nbt/*.hpp) $(HEADERS) | build
+	$(CXX) $(FLAGS) $(CXXFLAGS) -UNDEBUG $< $(LDFLAGS) -o $@
+
+build/f10-trace: nbt/worker.cpp $(wildcard nbt/*.hpp) $(HEADERS) | build
+	$(CXX) $(FLAGS) $(CXXFLAGS) $< $(LDFLAGS) -o $@
+
+f10-preview: f10-test
+	$(PYTHON) nbt/preview.py
+
+build/f10-menu: nbt/plugin.cpp nbt/mock_menu.cpp $(wildcard nbt/*.hpp) $(HEADERS) | build
+	$(CXX) $(FLAGS) $(CXXFLAGS) -DF10_HOST_TEST -UNDEBUG nbt/plugin.cpp nbt/mock_menu.cpp $(LDFLAGS) -o $@

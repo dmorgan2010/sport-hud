@@ -1,5 +1,7 @@
 # Sport HUD
 
+> **Original NBT F10 branch** · See the [6WA bench port and offline preview](nbt/README.md). The Evo packages below are incompatible with original NBT.
+
 Sport HUD shows engine speed and gear on the windshield display of an equipped BMW with NBT Evo. Run it through [NBT Manager](https://github.com/NBTFoundry/manager) or directly from **Media/Radio**. Both editions share the same six layouts.
 
 <p align="center">
