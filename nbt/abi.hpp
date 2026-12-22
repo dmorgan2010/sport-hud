@@ -28,7 +28,8 @@ template<class R,class Arg,class B,class C,class D> struct Delegate {
 typedef Delegate<bool,const Parcel&,void,void,void> Action;
 typedef Delegate<bool,const BasicString<unsigned short>&,void,void,void> Cds;
 class PluginApp {
-    uint32_t opaque_[1024];
+    // Reserved for the BMW constructor. The plugin must never access this storage.
+    uint32_t opaque_[1024] __attribute__((unused));
 public:
     PluginApp(IDispatcher&,BasicString<char>,const Bundle&,const Bundle&);
     ~PluginApp();
