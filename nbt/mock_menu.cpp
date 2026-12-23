@@ -12,7 +12,11 @@ static const char *scenario;
 #include <map>
 #include <string>
 using namespace bmw;
+#ifdef F10_RECOVERY_TEST
 extern "C" Descriptor pluginAppInfo;
+#else
+extern "C" Descriptor f10MenuV1;
+#endif
 static std::map<unsigned,Action> actions;
 static std::map<unsigned,std::string> labels;
 static std::map<std::string,Cds> cds;
@@ -80,7 +84,7 @@ static void value(const char *signal,const char *text) {
 }
 int main() {
     IDispatcher d; Bundle p;
-    IPluginApp *app=pluginAppInfo.create(d,"F10SportHUD",p,p);
+    IPluginApp *app=f10MenuV1.create(d,"F10SportHUD",p,p);
     assert(app && pending);
     pending->run();
     assert(cds.size()==8 && actions.size()==15);
@@ -101,12 +105,12 @@ int main() {
     value("driving.gear","{\"gear\":3}");
     tap(21); assert(labels[30]=="Renderer unavailable");
     tap(22); assert(labels[30]=="Stopped");
-    pluginAppInfo.destroy(app);
+    f10MenuV1.destroy(app);
     assert(!pending && cds.empty());
-    app=pluginAppInfo.create(d,"F10SportHUD",p,p);
+    app=f10MenuV1.create(d,"F10SportHUD",p,p);
     pending->run();
     assert(labels[50]=="M View" && labels[30].find("Stopped")==0);
-    pluginAppInfo.destroy(app);
+    f10MenuV1.destroy(app);
     puts("PASS F10 menu callbacks, raw CDS inspection, settings persistence and stopped after restart");
 }
 #endif

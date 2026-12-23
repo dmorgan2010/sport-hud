@@ -234,5 +234,5 @@ void destroy(IPluginApp* p) {
 }
 extern "C" {
 void f10BindHeartbeatV1(void (*callback)(uint32_t)) { heartbeat=callback; }
-bmw::Descriptor pluginAppInfo={1,0,"F10SportHUD","Sport HUD",create,destroy};
+bmw::Descriptor f10MenuV1={1,0,"F10SportHUD","Sport HUD",create,destroy};
 }

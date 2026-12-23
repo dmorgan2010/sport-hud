@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import struct
 import sys
@@ -77,7 +78,7 @@ def verify_x86(path, kind):
 def foundry(vendor, transport, loader, plugin, worker):
     # Imported only from the pinned git archive, never a moving branch.
     sys.path.insert(0, str(vendor / "scripts"))
-    from foundry.target import SHARED, Target
+    from foundry.target import HMI, SHARED, Target
     target = Target(os.environ["NBT_TOOLCHAIN"], BUILD / "stubs")
     cxx = [target.bin/"clang++", *target.cxx, "-O1", "-Wall", "-std=gnu++11",
            "-fno-exceptions", "-fno-rtti", "-I" + str(transport)]
@@ -90,18 +91,22 @@ def foundry(vendor, transport, loader, plugin, worker):
     bootstrap = compile_cpp(ROOT/"nbt/loader.cpp", "loader", "-fPIC")
     subprocess.run([target.bin/"ld.lld", *SHARED, "-z", "defs", bootstrap,
                     "-L"+str(target.qnx/"lib"), "-lc", "-o", loader], check=True)
-    target.verify(loader)
-    deps = [line for line in subprocess.check_output(["readelf","-d",loader],text=True).splitlines()
-            if "NEEDED" in line]
-    if len(deps)!=1 or "[libc.so.3]" not in deps[0]:
-        raise ValueError("Unexpected first-stage dependency")
     menu = compile_cpp(ROOT/"nbt/plugin.cpp", "plugin")
     subprocess.run(target.plugin_link(menu, plugin), check=True)
     objects = [compile_cpp(ROOT/"nbt/worker.cpp", "worker", "-DF10_MOST"),
                compile_cpp(transport/"dsi_client.cpp", "dsi"),
                compile_cpp(transport/"most/client.cpp", "most")]
     subprocess.run([target.bin/"ld.lld", *target.ld, *objects, "-lm", *target.libs, "-o", worker], check=True)
-    target.verify(plugin, plugin=True)
+    # Only the first stage exports BMW's entry point. The private menu
+    # descriptor has the same ABI and a distinct symbol to avoid interposition.
+    for lib, name, deps in [(loader,"pluginAppInfo",["libc.so.3"]), (plugin,"f10MenuV1",HMI)]:
+        target.verify(lib)
+        dynamic = subprocess.check_output(["readelf","-Wd",lib],text=True)
+        if re.findall(r"NEEDED.*?\[(.*?)\]", dynamic) != deps:
+            raise ValueError("Unexpected dependencies for "+lib.name)
+        syms = subprocess.check_output(["readelf","-W","--dyn-syms",lib],text=True)
+        if not re.search(r"\s20\s+OBJECT\s+GLOBAL\s+DEFAULT\s+\d+\s+"+name+"$", syms, re.M):
+            raise ValueError("Bad descriptor for "+lib.name)
     target.verify(worker)
     return target
 
@@ -151,7 +156,8 @@ def build(args):
     verify_x86(worker,2)
     for lib in (loader,plugin):
         symbols = subprocess.check_output(["nm" if target else "ntox86-nm","-D",str(lib)],text=True)
-        if " D pluginAppInfo" not in symbols or (lib==plugin and " T f10BindHeartbeatV1" not in symbols):
+        expected = [" D pluginAppInfo"] if lib==loader else [" D f10MenuV1", " T f10BindHeartbeatV1"]
+        if not all(symbol in symbols for symbol in expected):
             raise ValueError("Missing recovery export in "+lib.name)
     filename = "F10SportHUD-foundry-park-bench.zip" if target else "F10SportHUD-park-bench.zip"
     output = ROOT / "dist" / filename

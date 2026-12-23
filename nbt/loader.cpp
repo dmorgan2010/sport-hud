@@ -94,7 +94,7 @@ IPluginApp *create(IDispatcher& d,const char *name,const Bundle& p,const Bundle&
     if (!lib) return 0;
     typedef void (*Bind)(void (*)(uint32_t));
     Bind bind=reinterpret_cast<Bind>(dlsym(lib,"f10BindHeartbeatV1"));
-    mainApp=static_cast<Descriptor*>(dlsym(lib,"pluginAppInfo"));
+    mainApp=static_cast<Descriptor*>(dlsym(lib,"f10MenuV1"));
     if (!bind || !mainApp || mainApp->major!=1 || mainApp->minor!=0 ||
         !mainApp->name || strcmp(mainApp->name,"F10SportHUD") ||
         !mainApp->create || mainApp->create==create || !mainApp->destroy) return 0;
