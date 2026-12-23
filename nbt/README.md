@@ -16,7 +16,13 @@ Run `make f10-preview` on Linux with Python 3.10+, Make and a C++11 compiler. Op
 - The plugin sends snapshots to its own helper over a nonblocking pipe at up to 5 Hz. Only the helper talks to the display. It requires idle guidance, parking status 2, fresh RPM and Park. Expired RPM or a lost heartbeat ends drawing. A factory guidance event yields without sending a clear. The display uses 6WA buffers 07/08, top line 0C, number 10 and unit 0D. The shared guidance container 01 also affects the cluster. This mapping is for the standard 6WA mirror only. It does not cover the alternative layout, 05/06 mirror or 6WB.
 - No CarPlay installation, shared state file, coordination service or distance gate is required. For a controlled evaluation, leave BMW navigation display enabled, stop route guidance and turn off phone directions in the CarPlay settings. Keep the two custom overlays mutually exclusive during testing. There is no cross-app collision detection, display acknowledgement check or guarantee of correct warning priority.
 
-## Native bench build
+## Standalone Linux build in GitHub Actions
+
+Every push to `f10/nbt-6wa` runs **foundry** after the offline tests. It uses the NBTFoundry 1.5.0 standalone i686 target, with the release hash checked even for cache hits. The output is `F10SportHUD-foundry-park-bench.zip`. No QNX SDP, vehicle credentials, BMW library copies, NBT Manager or CarPlay installation is required. The transport and build helpers come from a fixed nbt-aacp revision with the same transport code as 5901f8ab. Changes in the CarPlay branch do not flow into this build automatically.
+
+The linker checks the menu against temporary stubs for the expected BMW and C++ imports. Only the plugin, helper, resources and notices ship. A successful build cannot confirm ABI layouts, signal codes or display behavior on the F10. The Park restriction remains active. Use a recoverable bench for validation. There is no automated install or deployment.
+
+## Optional SDP bench build
 
 Use a licensed QNX SDP 6.5 environment for x86, a checkout of dmorgan2010/nbt-aacp containing commit 5901f8ab0b8003be440c535c5c7e2a608d59cdee and private copies of the original NBT libAppFramework.A.so and libCoreFramework.A.so. Keep these inputs outside source control. In the SDP shell run
 
@@ -26,7 +32,7 @@ The build uses git archive to obtain only the pinned MOST/DSI client sources and
 
 ## GitHub Actions
 
-On f10/nbt-6wa the Original NBT workflow runs the host checks and uploads the preview and sample trace. The native job is opt-in. For licensed Windows runners only, configure the repository variable NBT_NATIVE=true and a protected environment nbt-build restricted to the reviewed branch. The environment supplies VM_ARCHIVE_URL and RES_7Z_PASSWORD as secrets and NBT_ARCHIVE_SHA256 as a variable. The private encrypted 7z archive root contains QNX650/, qnxconfig/ and hmi-libs/. Never include vehicle credentials or private signing keys. On a public fork build artifacts may be publicly accessible. Manual dispatch requires the workflow on the default branch. No release is published.
+On f10/nbt-6wa the Original NBT workflow runs the host checks and uploads the preview and sample trace. The separate Windows job named native is opt-in. For licensed Windows runners only, configure the repository variable NBT_NATIVE=true and a protected environment nbt-build restricted to the reviewed branch. The environment supplies VM_ARCHIVE_URL and RES_7Z_PASSWORD as secrets and NBT_ARCHIVE_SHA256 as a variable. The private encrypted 7z archive root contains QNX650/, qnxconfig/ and hmi-libs/. Never include vehicle credentials or private signing keys. On a public fork build artifacts may be publicly accessible. Manual dispatch requires the workflow on the default branch. No release is published.
 
 Based on ryseek/sport-hud and the original NBT PluginApp and HUDTerminal work in [valinet/nbt-aacp](https://github.com/valinet/nbt-aacp/tree/5901f8ab0b8003be440c535c5c7e2a608d59cdee). See NOTICE.md and LICENSE.md.
 

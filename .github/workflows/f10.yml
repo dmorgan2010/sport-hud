@@ -40,6 +40,39 @@ jobs:
             build/f10/commands.txt
           if-no-files-found: error
 
+  foundry:
+    needs: host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Check out the pinned transport and standalone build helpers
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: dmorgan2010/nbt-aacp
+          ref: caadfcc544a709521a93025c240606fb6064f2c4
+          path: vendor/reference
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/nbt-cache
+          key: nbt-foundry-linux-x86_64-1.5.0-bf721610
+      - name: Verify and unpack NBTFoundry
+        run: bash vendor/reference/scripts/foundry/setup.sh
+      - name: Compile and verify original NBT x86 menu and display worker
+        run: python nbt/build.py --foundry --reference vendor/reference
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: SportHUD-Foundry-park-bench-${{ github.sha }}
+          path: dist/F10SportHUD-foundry-park-bench.zip
+          if-no-files-found: error
+          retention-days: 7
+
   native:
     needs: host
     if: github.ref == 'refs/heads/f10/nbt-6wa' && vars.NBT_NATIVE == 'true'
