@@ -1,10 +1,12 @@
 """Build the F10 resources on the host, or a parked bench kit with NBTFoundry or QNX SDP."""
 import argparse
+import hashlib
 import os
 import shutil
 import struct
 import sys
 import subprocess
+import tempfile
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -25,7 +27,7 @@ def resources(out):
     manifest.find("name").text = APP
     manifest.find("file").text = "{pluginDir}/lib" + APP + ".so"
     for tag in manifest.find("config/parameters"):
-        tag.text = tag.text.replace("SportHUD", APP)
+        tag.text = tag.text.replace("{pluginDir}", "/fs/ram3/f10-sport-hud-slot").replace("SportHUD", APP)
     manifest.write(out / (APP + ".manifest"), encoding="UTF-8", xml_declaration=True)
     xml = ET.parse(BASE / "SportHUD.xml")
     app = xml.find("pluginApp")
@@ -72,10 +74,10 @@ def verify_x86(path, kind):
         raise ValueError(f"Expected 32-bit little endian x86 ELF type {kind} at {path}")
 
 
-def foundry(vendor, transport, plugin, worker):
+def foundry(vendor, transport, loader, plugin, worker):
     # Imported only from the pinned git archive, never a moving branch.
     sys.path.insert(0, str(vendor / "scripts"))
-    from foundry.target import Target
+    from foundry.target import SHARED, Target
     target = Target(os.environ["NBT_TOOLCHAIN"], BUILD / "stubs")
     cxx = [target.bin/"clang++", *target.cxx, "-O1", "-Wall", "-std=gnu++11",
            "-fno-exceptions", "-fno-rtti", "-I" + str(transport)]
@@ -85,6 +87,14 @@ def foundry(vendor, transport, plugin, worker):
         subprocess.run([*cxx, *flags, "-c", src, "-o", obj], check=True)
         return obj
 
+    bootstrap = compile_cpp(ROOT/"nbt/loader.cpp", "loader", "-fPIC")
+    subprocess.run([target.bin/"ld.lld", *SHARED, "-z", "defs", bootstrap,
+                    "-L"+str(target.qnx/"lib"), "-lc", "-o", loader], check=True)
+    target.verify(loader)
+    deps = [line for line in subprocess.check_output(["readelf","-d",loader],text=True).splitlines()
+            if "NEEDED" in line]
+    if len(deps)!=1 or "[libc.so.3]" not in deps[0]:
+        raise ValueError("Unexpected first-stage dependency")
     menu = compile_cpp(ROOT/"nbt/plugin.cpp", "plugin")
     subprocess.run(target.plugin_link(menu, plugin), check=True)
     objects = [compile_cpp(ROOT/"nbt/worker.cpp", "worker", "-DF10_MOST"),
@@ -114,11 +124,12 @@ def build(args):
                         "nbt/worker.cpp",str(transport/"dsi_client.cpp"),str(transport/"most/client.cpp"),
                         "-pthread","-ldl","-o",str(BUILD/"link-check")],check=True,cwd=ROOT)
         return
-    plugin = BUILD/("lib"+APP+".so")
+    loader = BUILD/("lib"+APP+".so")
+    plugin = BUILD/("lib"+APP+"Main.so")
     worker = BUILD/"f10-display"
     target = None
     if args.foundry:
-        target = foundry(vendor, transport, plugin, worker)
+        target = foundry(vendor, transport, loader, plugin, worker)
     else:
         libs = args.hmi.resolve()
         for lib in LIBS:
@@ -128,22 +139,35 @@ def build(args):
             raise SystemExit("Run in a licensed QNX 6.5 SDP shell with qcc on PATH.")
         common = ["-O1","-Wall","-D_QNX_SOURCE","-Wc,-std=gnu++0x"]
         subprocess.run([qcc,"-V4.4.2,gcc_ntox86_cpp-ne",*common,"-shared","-fPIC","-fno-rtti","-fno-exceptions",
+                        "-Wl,-z,defs","nbt/loader.cpp","-o",str(loader)],check=True,cwd=ROOT)
+        subprocess.run([qcc,"-V4.4.2,gcc_ntox86_cpp-ne",*common,"-shared","-fPIC","-fno-rtti","-fno-exceptions",
                         "-Wl,-z,defs","nbt/plugin.cpp","-L"+str(libs),"-lAppFramework.A","-lCoreFramework.A",
                         "-o",str(plugin)],check=True,cwd=ROOT)
         subprocess.run([qcc,"-V4.4.2,gcc_ntox86_cpp","-lang-c++",*common,"-DF10_MOST","-I"+str(transport),
                         "nbt/worker.cpp",str(transport/"dsi_client.cpp"),str(transport/"most/client.cpp"),
                         "-lm","-o",str(worker)],check=True,cwd=ROOT)
+    verify_x86(loader,3)
     verify_x86(plugin,3)
     verify_x86(worker,2)
-    symbols = subprocess.check_output(["nm" if target else "ntox86-nm","-D",str(plugin)],text=True)
-    if " D pluginAppInfo" not in symbols:
-        raise ValueError("Missing pluginAppInfo")
+    for lib in (loader,plugin):
+        symbols = subprocess.check_output(["nm" if target else "ntox86-nm","-D",str(lib)],text=True)
+        if " D pluginAppInfo" not in symbols or (lib==plugin and " T f10BindHeartbeatV1" not in symbols):
+            raise ValueError("Missing recovery export in "+lib.name)
     filename = "F10SportHUD-foundry-park-bench.zip" if target else "F10SportHUD-park-bench.zip"
     output = ROOT / "dist" / filename
     output.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(output,"w",zipfile.ZIP_DEFLATED) as z:
-        for f in [plugin,worker]+[BUILD/(APP+s) for s in (".xml",".manifest","_ALL_Images.zip","_ALL_Texts.zip")]:
-            z.write(f,APP+"/"+f.name)
+        sums = []
+        def payload(f, folder):
+            name = folder+"/"+f.name
+            z.write(f,name)
+            sums.append(hashlib.sha256(f.read_bytes()).hexdigest()+"  "+name+"\n")
+        for f in [loader, BUILD/(APP+".manifest")]:
+            payload(f,APP)
+        for f in [plugin,worker]+[BUILD/(APP+s) for s in (".xml","_ALL_Images.zip","_ALL_Texts.zip")]:
+            payload(f,"slot")
+        z.writestr("SHA256SUMS","".join(sums))
+        z.write(ROOT/"nbt/stage.py","stage.py")
         for name in files[1:]:
             z.write(vendor/name,"notices/transport/"+name)
         for name in ("LICENSE.md","NOTICE.md","nbt/README.md"):
@@ -152,10 +176,24 @@ def build(args):
             commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
             target.notices(z, commit)
     with zipfile.ZipFile(output) as z:
-        if z.testzip() or {x for x in z.namelist() if ".so" in x} != {APP + "/" + plugin.name}:
+        if z.testzip() or {x for x in z.namelist() if ".so" in x} != {APP + "/" + loader.name, "slot/" + plugin.name}:
             raise ValueError("Unexpected package contents")
-        if not z.getinfo(APP + "/" + worker.name).external_attr >> 16 & 0o111:
+        if not z.getinfo("slot/" + worker.name).external_attr >> 16 & 0o111:
             raise ValueError("Worker lost executable mode")
+        if target:
+            with tempfile.TemporaryDirectory() as tmp:
+                package, rw = Path(tmp)/"kit", Path(tmp)/"rw"
+                z.extractall(package)
+                rw.mkdir()
+                subprocess.run([sys.executable,package/"stage.py","--offline-rw",rw],check=True)
+                slot = rw/(APP+"RT")/"slot-a"
+                manifest = ET.parse(rw/"Plugins"/APP/(APP+".manifest"))
+                expected = {"/fs/ram3/f10-sport-hud-slot/"+APP+suffix
+                            for suffix in (".xml","_ALL_Images.zip","_ALL_Texts.zip")}
+                if ({tag.text for tag in manifest.find("config/parameters")} != expected or
+                        manifest.findtext("file") != "{pluginDir}/"+loader.name or
+                        not os.access(slot/worker.name,os.X_OK) or (slot/"health").read_bytes()!=b"N"):
+                    raise ValueError("Invalid staged package")
     print(output)
 
 

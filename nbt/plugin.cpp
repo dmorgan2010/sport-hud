@@ -23,6 +23,7 @@ const char temp[]="/var/opt/hmi/data/rw/F10SportHUD.conf.tmp";
 #endif
 unsigned ids[sizeof actions/sizeof actions[0]];
 unsigned keys[SignalCount];
+void (*heartbeat)(uint32_t);
 
 struct Menu: public Runnable {
     PluginApp *app;
@@ -92,7 +93,7 @@ struct Menu: public Runnable {
         inh.flags=SPAWN_SETGROUP|SPAWN_SETSIGDEF|SPAWN_SETSIGMASK;
         inh.pgroup=SPAWN_NEWPGROUP;
         sigfillset(&inh.sigdefault); sigemptyset(&inh.sigmask);
-        char path[]="/var/opt/hmi/data/rw/Plugins/F10SportHUD/f10-display";
+        char path[]="/fs/ram3/f10-sport-hud-slot/f10-display";
         char libs[]="LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib";
         char *args[]={path,0}, *env[]={libs,0};
         child=spawn(path,3,map,&inh,args,env);
@@ -163,7 +164,11 @@ struct Menu: public Runnable {
             describe(); status("Stopped / check signals in Park");
         }
         tick();
-        if (!stopping) app->post(this,200);
+        if (!stopping) {
+            app->post(this,200);
+            uint32_t now;
+            if (heartbeat && readClock(now)) heartbeat(now);
+        }
     }
     static bool receive(void*,const BasicString<unsigned short>&);
     static bool press(void*,const Parcel&);
@@ -228,5 +233,6 @@ void destroy(IPluginApp* p) {
 }
 }
 extern "C" {
+void f10BindHeartbeatV1(void (*callback)(uint32_t)) { heartbeat=callback; }
 bmw::Descriptor pluginAppInfo={1,0,"F10SportHUD","Sport HUD",create,destroy};
 }

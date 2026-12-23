@@ -1,5 +1,12 @@
 // Exercise the actual plugin callbacks on the host without BMW libraries.
 #include "abi.hpp"
+#ifdef F10_RECOVERY_TEST
+#include <unistd.h>
+#include <string.h>
+static uint32_t now=0xffff0000u;
+bool readClock(uint32_t& ms) { ms=now; return true; }
+static const char *scenario;
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <map>
@@ -21,7 +28,13 @@ template class BasicString<char>;
 template class BasicString<unsigned short>;
 PluginApp::PluginApp(IDispatcher&,BasicString<char>,const Bundle&,const Bundle&) {}
 PluginApp::~PluginApp() {}
-bool PluginApp::start() { return true; }
+bool PluginApp::start() {
+#ifdef F10_RECOVERY_TEST
+    if (!strcmp(scenario,"crash")) _exit(42);
+    if (!strcmp(scenario,"fail")) return false;
+#endif
+    return true;
+}
 void PluginApp::post(Runnable *r,unsigned) { pending=r; }
 void PluginApp::stop() { pending=0; actions.clear(); }
 void PluginApp::updateModel(unsigned id,const char* s) { labels[id]=s; }
@@ -33,6 +46,27 @@ void PluginApp::cdsRemovePropertyChangedEventHandler(BasicString<char>& name) {
     cds.erase(name.raw());
 }
 }
+#ifdef F10_RECOVERY_TEST
+int main(int argc,char **argv) {
+    assert(argc==2);
+    scenario=argv[1];
+    IDispatcher d; Bundle p;
+    IPluginApp *app=pluginAppInfo.create(d,"F10SportHUD",p,p);
+    if (!app) return 10;
+    assert(pending && !pluginAppInfo.create(d,"F10SportHUD",p,p));
+    pending->run();
+    now+=119999;
+    pending->run();
+    if (!strcmp(scenario,"interrupt")) _exit(43);
+    if (!strcmp(scenario,"prove")) {
+        ++now;
+        pending->run();
+        _exit(0); // Proof must already be on disk without a clean shutdown.
+    }
+    pluginAppInfo.destroy(app);
+    return 0;
+}
+#else
 static void tap(int id) {
     Action a=actions.at(id);
     assert(a.stub(a.object,Parcel()));
@@ -75,3 +109,4 @@ int main() {
     pluginAppInfo.destroy(app);
     puts("PASS F10 menu callbacks, raw CDS inspection, settings persistence and stopped after restart");
 }
+#endif

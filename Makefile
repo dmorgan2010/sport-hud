@@ -124,11 +124,12 @@ endif
 
 # Original NBT has its own plugin ABI and HUDTerminal renderer.
 .PHONY: f10-test f10-preview
-f10-test: build/f10-test build/f10-trace build/f10-menu
+f10-test: build/f10-test build/f10-trace build/f10-menu build/f10-loader build/f10-main.so
 	$(CXX) $(FLAGS) $(CXXFLAGS) -fno-rtti -fno-exceptions -fsyntax-only nbt/plugin.cpp
 	$(PYTHON) nbt/build.py
 	build/f10-test
 	build/f10-menu
+	$(PYTHON) nbt/test_recovery.py
 	build/f10-test pipe | build/f10-trace > build/f10/commands.txt
 	grep -q '^20E 00080007$$' build/f10/commands.txt
 	grep -q '^204 000100$$' build/f10/commands.txt
@@ -144,3 +145,9 @@ f10-preview: f10-test
 
 build/f10-menu: nbt/plugin.cpp nbt/mock_menu.cpp $(wildcard nbt/*.hpp) $(HEADERS) | build
 	$(CXX) $(FLAGS) $(CXXFLAGS) -DF10_HOST_TEST -UNDEBUG nbt/plugin.cpp nbt/mock_menu.cpp $(LDFLAGS) -o $@
+
+build/f10-loader: nbt/loader.cpp nbt/mock_menu.cpp $(wildcard nbt/*.hpp) | build
+	$(CXX) $(FLAGS) $(CXXFLAGS) -DF10_HOST_TEST -DF10_RECOVERY_TEST -UNDEBUG -rdynamic nbt/loader.cpp nbt/mock_menu.cpp $(LDFLAGS) -ldl -o $@
+
+build/f10-main.so: nbt/plugin.cpp $(wildcard nbt/*.hpp) $(HEADERS) | build
+	$(CXX) $(FLAGS) $(CXXFLAGS) -DF10_HOST_TEST -DF10_RECOVERY_TEST -shared -fPIC $< $(LDFLAGS) -o $@
